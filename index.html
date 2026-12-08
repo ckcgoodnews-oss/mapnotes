@@ -98,6 +98,9 @@
  #right-drawer input, #right-drawer textarea { font-size:16px; }
  #selection-overlay > .glass-panel { top:var(--toolbar-bottom); width:calc(100% - 24px); border-radius:12px; }
 }
+#main-toolbar > :nth-child(3) { width:100%; margin-left:0; flex-wrap:wrap; overflow-x:visible; }
+#btn-toggle-labels:disabled { opacity:0.45; cursor:default; }
+#map-view { background:#0f172a; color:#f8fafc; color-scheme:dark; max-width:calc(100vw - 100px); min-height:40px; }
 /* Keep the directory toggle functional at tablet/landscape breakpoints. */
 #left-sidebar[data-closed="true"] { transform: translateX(-115%) !important; }
 #left-sidebar[data-closed="false"] { transform: translateX(0) !important; }
@@ -140,7 +143,7 @@
       <div id="selection-box" class="hidden fixed border-2 border-dashed border-sky-400 bg-sky-400/25 pointer-events-none"></div>
       <div class="fixed top-20 left-1/2 -translate-x-1/2 glass-panel px-4 py-2 rounded-full text-xs font-medium flex items-center gap-3 shadow-xl z-50">
         <span class="inline-block w-2.5 h-2.5 rounded-full bg-sky-400 animate-ping"></span>
-        <span>Drag box over buildings to bulk-set Visit Status, Tags &amp; Icon</span>
+        <span id="selection-instructions">Drag a box over buildings to update records</span>
         <button id="cancel-select-area" type="button" class="px-2.5 py-1 rounded-full bg-rose-500/80 hover:bg-rose-500 text-white font-semibold">Cancel</button>
       </div>
     </div>
@@ -176,6 +179,15 @@
         <button id="btn-select-area" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0">
           <span>⬚</span><span>Select</span>
         </button>
+        <button id="btn-clear-area" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-200 text-xs font-semibold shrink-0">Clear Area</button>
+        <label class="text-xs flex items-center gap-1">View
+          <select id="map-view" aria-label="Map view" class="rounded-lg bg-slate-900 text-white px-2 py-1.5">
+            <option value="hybrid">Satellite + streets</option>
+            <option value="satellite">Satellite</option>
+            <option value="street">Street map</option>
+          </select>
+        </label>
+        <a href="help.html" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-white/10 text-xs">Help</a>
         <button id="btn-paste-list" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0">
           <span>📋</span><span>Paste</span>
         </button>
@@ -274,6 +286,7 @@
       <div class="p-3 border-b border-white/10 space-y-2">
         <div>
           <label class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block mb-1">Visit Status / Icon</label>
+          <button id="btn-do-not-call" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-200 text-xs font-semibold">Mark Do Not Call</button>
           <div id="detail-icon-grid" class="grid grid-cols-4 gap-1.5"></div>
         </div>
         <div>
@@ -422,6 +435,8 @@
     const STORAGE_HOURS_KEY = 'mapnotes_ministry_hours_v2';
     const STORAGE_INIT_KEY = 'mapnotes_ministry_initialized_v2';
     const STORAGE_GMAPS_KEY = 'mapnotes_gmaps_api_key';
+    const STORAGE_VIEW_KEY = 'mapnotes_view_v1';
+    const STORAGE_CENTER_KEY = 'mapnotes_center_v1';
     const INDIANA_GIS_URL = 'https://gisdata.in.gov/server/rest/services/Hosted/Address_Points_of_Indiana_Current/FeatureServer/0/query';
 
     const STATUS_PRESETS = [
@@ -452,12 +467,15 @@
     let serviceHours = parseFloat(localStorage.getItem(STORAGE_HOURS_KEY) || '0');
     let gmapsApiKey = localStorage.getItem(STORAGE_GMAPS_KEY) || '';
     let engine = 'leaflet';
+    let mapView = ['hybrid','satellite','street'].includes(localStorage.getItem(STORAGE_VIEW_KEY)) ? localStorage.getItem(STORAGE_VIEW_KEY) : 'hybrid';
+    let startupLocationCancelled = false;
+    let locationRequest = 0;
     let selectedPinId = null;
     let activeIconFilter = 'ALL';
     let showLabels = true;
     let showHouseNumbers = true;
 
-    let lMap = null, lSatLayer = null, lStreetLabelLayer = null, lMarkers = {}, lHouseNumberLayer = null, houseNumFetchTimeout = null;
+    let lMap = null, lRoadLayer = null, lSatLayer = null, lStreetLabelLayer = null, lMarkers = {}, lHouseNumberLayer = null, houseNumFetchTimeout = null;
     let gMap = null, gMarkers = {}, gGeocoder = null, gAutocompleteService = null, gPlacesService = null;
 
     let bulkCandidates = [];
@@ -469,9 +487,52 @@
     window.addEventListener('DOMContentLoaded', () => {
       initUIControls();
       renderSidebar();
+      const initial = initialMapView();
+      initLeafletMap(initial.center, initial.zoom);
+      document.getElementById('map-view').value = mapView;
       if (gmapsApiKey) loadGoogleMaps(gmapsApiKey);
-      else initLeafletMap();
+      locateUser(true);
     });
+
+    function initialMapView() {
+      try {
+        const view = JSON.parse(localStorage.getItem(STORAGE_CENTER_KEY));
+        if (view && Number.isFinite(view.lat) && Math.abs(view.lat) <= 85 && Number.isFinite(view.lng) && Number.isFinite(view.zoom))
+          return {center:[view.lat,view.lng],zoom:Math.max(2,Math.min(21,view.zoom))};
+      } catch {}
+      const pin = pins.find(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      return {center:pin ? [pin.lat,pin.lng] : [39.7684,-86.1581],zoom:16};
+    }
+
+    function locateUser(startup = false) {
+      const request = ++locationRequest;
+      if (!navigator.geolocation) { showToast('Location unavailable. You can move the map manually.'); return; }
+      if (!startup) showToast('Locating your position...');
+      navigator.geolocation.getCurrentPosition(pos => {
+        if (request !== locationRequest || (startup && startupLocationCancelled)) return;
+        flyToLocation(pos.coords.latitude, pos.coords.longitude, 18);
+        showToast('Centered on your location');
+      }, error => {
+        if (request !== locationRequest || (startup && startupLocationCancelled)) return;
+        showToast(error.code === 1 ? 'Location permission denied. Use the target button after enabling location.' : 'Location unavailable. Showing the last area; move the map or try the target button.');
+      }, {enableHighAccuracy:true, timeout:10000, maximumAge:60000});
+    }
+
+    function applyMapView() {
+      localStorage.setItem(STORAGE_VIEW_KEY, mapView);
+      const labelsButton = document.getElementById('btn-toggle-labels');
+      labelsButton.disabled = mapView !== 'hybrid' || engine !== 'leaflet';
+      labelsButton.title = labelsButton.disabled ? 'Use Satellite + streets to toggle the ArcGIS street overlay' : 'Toggle street labels';
+      if (engine === 'google' && gMap) {
+        gMap.setMapTypeId({hybrid:'hybrid',satellite:'satellite',street:'roadmap'}[mapView]);
+        gMap.setTilt(0);
+        return;
+      }
+      if (!lMap) return;
+      [lSatLayer, lRoadLayer, lStreetLabelLayer].forEach(layer => { if (layer && lMap.hasLayer(layer)) lMap.removeLayer(layer); });
+      (mapView === 'street' ? lRoadLayer : lSatLayer).addTo(lMap);
+      if (mapView === 'hybrid' && showLabels) lStreetLabelLayer.addTo(lMap);
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -580,6 +641,9 @@
           maxNativeZoom: 19, maxZoom: 21, attribution: 'Imagery &copy; Esri'
         }).addTo(lMap);
 
+        lRoadLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+          maxNativeZoom: 19, maxZoom: 21, attribution: 'Street map &copy; Esri, HERE, Garmin, OpenStreetMap contributors'
+        });
         lStreetLabelLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
           maxNativeZoom: 19, maxZoom: 21, className: 'street-labels-tile', attribution: 'Roads &copy; Esri, HERE, Garmin, OpenStreetMap contributors'
         }).addTo(lMap);
@@ -595,11 +659,16 @@
         lHouseNumberLayer = L.layerGroup().addTo(lMap);
 
         lMap.on('click', async (e) => await handleMapClick(e.latlng.lat, e.latlng.lng));
+        lMap.on('dragstart', () => { startupLocationCancelled = true; });
         lMap.on('moveend zoomend', () => {
+          const center = lMap.getCenter();
+          localStorage.setItem(STORAGE_CENTER_KEY, JSON.stringify({lat:center.lat,lng:center.lng,zoom:lMap.getZoom()}));
           document.getElementById('zoom-level-indicator').textContent = 'z' + lMap.getZoom();
           scheduleHouseNumbersFetch();
         });
       }
+      applyMapView();
+      lMap.invalidateSize();
       document.getElementById('zoom-level-indicator').textContent = 'z' + lMap.getZoom();
       syncAllMarkers();
       scheduleHouseNumbersFetch();
@@ -646,8 +715,9 @@
       const startCenter = lMap ? { lat: lMap.getCenter().lat, lng: lMap.getCenter().lng } : { lat: 39.6125, lng: -86.3650 };
       const startZoom = lMap ? Math.max(lMap.getZoom(), 18) : 19;
 
+      document.getElementById('btn-toggle-labels').disabled = true;
       gMap = new google.maps.Map(document.getElementById('google-map'), {
-        center: startCenter, zoom: startZoom, mapTypeId: 'hybrid', tilt: 45, disableDefaultUI: true, gestureHandling: 'greedy'
+        center: startCenter, zoom: startZoom, mapTypeId: {hybrid:'hybrid',satellite:'satellite',street:'roadmap'}[mapView], tilt: 0, disableDefaultUI: true, gestureHandling: 'greedy'
       });
       gGeocoder = new google.maps.Geocoder();
       gAutocompleteService = new google.maps.places.AutocompleteService();
@@ -715,9 +785,22 @@
       } catch { return []; }
     }
 
+    function isIndividualAddress(address) {
+      return /^\s*\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?(?:\s+1\/2)?\s+\S+/.test(address || '');
+    }
+
+    function confirmIndividualAddress(suggested) {
+      const address = prompt('Confirm this individual property address, including its street number (for example, 123 Main St, City). Visit logs cannot be attached to a street alone.', suggested || '');
+      if (address === null) return null;
+      if (!isIndividualAddress(address)) { showToast('Enter an individual address with a street number, not a street name alone.'); return null; }
+      return address.trim();
+    }
+
     async function handleMapClick(lat, lng) {
       showToast('Resolving rooftop address...');
-      const address = await reverseGeocode(lat, lng);
+      const resolvedAddress = await reverseGeocode(lat, lng);
+      const address = confirmIndividualAddress(isIndividualAddress(resolvedAddress) ? resolvedAddress : '');
+      if (!address) return;
       const shortTitle = address.split(',')[0] || 'Pinned Door';
       const newPin = {
         id: 'pin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -785,7 +868,32 @@
     // =========================================================================
     // AREA SELECTION DRAG BOX
     // =========================================================================
-    function startAreaSelection() {
+    function pinInsideArea(pin, sw, ne) {
+      if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lng)) return false;
+      const span = ne.lng - sw.lng;
+      const eastward = ((pin.lng - sw.lng) % 360 + 360) % 360;
+      return pin.lat >= Math.min(sw.lat,ne.lat) && pin.lat <= Math.max(sw.lat,ne.lat) && (span >= 360 || eastward <= ((span % 360 + 360) % 360) + 1e-9);
+    }
+
+    function clearAreaContents(sw, ne) {
+      const toDelete = pins.filter(p => pinInsideArea(p,sw,ne));
+      if (!toDelete.length) { showToast('No saved records inside this area.'); return; }
+      if (!confirm(`Delete ${toDelete.length} saved record(s) inside this area, including their names, tags and visit notes? Records outside the box and service hours will stay. Export a backup first if needed. This cannot be undone.`)) return;
+      const ids = new Set(toDelete.map(p => p.id));
+      pins = pins.filter(p => !ids.has(p.id));
+      if (ids.has(selectedPinId)) {
+        selectedPinId = null;
+        document.getElementById('right-drawer').classList.add('hidden');
+      }
+      savePins();
+      syncAllMarkers();
+      showToast(`Cleared ${toDelete.length} saved record(s) from this device.`);
+    }
+
+    function startAreaSelection(mode = 'update') {
+      startupLocationCancelled = true;
+      if (engine === 'google' && gMap) { gMap.setTilt(0); gMap.setHeading(0); }
+      document.getElementById('selection-instructions').textContent = mode === 'clear' ? 'Drag a box to clear saved records. You will confirm before deletion.' : 'Drag a box over buildings to update records';
       const overlay = document.getElementById('selection-overlay');
       const box = document.getElementById('selection-box');
       const cancelBtn = document.getElementById('cancel-select-area');
@@ -802,14 +910,17 @@
         box.classList.add('hidden');
         if (lMap && lMap.dragging) lMap.dragging.enable();
         overlay.onpointerdown = null;
+        overlay.onpointercancel = null;
         window.onpointermove = null;
         window.onpointerup = null;
       };
 
       cancelBtn.onclick = (e) => { e.stopPropagation(); cleanup(); };
+      overlay.onpointercancel = cleanup;
 
       overlay.onpointerdown = (e) => {
-        if (e.target === cancelBtn || cancelBtn.contains(e.target)) return;
+        if (e.target.closest('.glass-panel')) return;
+        overlay.setPointerCapture(e.pointerId);
         e.preventDefault();
         dragging = true;
         startX = e.clientX; startY = e.clientY;
@@ -836,7 +947,8 @@
         if ((right - left) < 12 || (bottom - top) < 12) return showToast('Drag a box over buildings to select them');
         const sw = screenToLatLng(left, bottom);
         const ne = screenToLatLng(right, top);
-        await openBulkSelectionModal(sw, ne);
+        if (mode === 'clear') clearAreaContents(sw, ne);
+        else await openBulkSelectionModal(sw, ne);
       };
     }
 
@@ -846,12 +958,13 @@
         const pt = lMap.containerPointToLatLng([x - rect.left, y - rect.top]);
         return { lat: pt.lat, lng: pt.lng };
       } else if (engine === 'google' && gMap) {
-        const bounds = gMap.getBounds(), ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
+        const projection = gMap.getProjection();
         const rect = document.getElementById('google-map').getBoundingClientRect();
-        return {
-          lat: ne.lat() - ((y - rect.top) / rect.height) * (ne.lat() - sw.lat()),
-          lng: sw.lng() + ((x - rect.left) / rect.width) * (ne.lng() - sw.lng())
-        };
+        const center = projection.fromLatLngToPoint(gMap.getCenter());
+        const scale = 2 ** gMap.getZoom();
+        const point = new google.maps.Point(center.x + (x - rect.left - rect.width / 2) / scale, center.y + (y - rect.top - rect.height / 2) / scale);
+        const coord = projection.fromPointToLatLng(point, true);
+        return {lat:coord.lat(), lng:coord.lng()};
       }
       return { lat: 0, lng: 0 };
     }
@@ -867,13 +980,13 @@
 
       bulkCandidates = [];
       pins.forEach(p => {
-        if (p.lat >= sw.lat && p.lat <= ne.lat && p.lng >= sw.lng && p.lng <= ne.lng) {
+        if (pinInsideArea(p, sw, ne)) {
           bulkCandidates.push({ existingPinId: p.id, title: p.title, address: p.address, lat: p.lat, lng: p.lng, source: 'Existing Pin', checked: true });
         }
       });
 
       const gisPoints = await queryFreeAddressPoints(sw.lat, sw.lng, ne.lat, ne.lng, 150);
-      gisPoints.forEach(pt => {
+      gisPoints.filter(pt => isIndividualAddress(pt.fullAddress)).forEach(pt => {
         const dup = bulkCandidates.some(c => Math.hypot(c.lat - pt.lat, c.lng - pt.lng) < 0.00007);
         if (!dup) {
           bulkCandidates.push({ existingPinId: null, title: pt.shortTitle, address: pt.fullAddress, lat: pt.lat, lng: pt.lng, source: pt.source, checked: true });
@@ -930,7 +1043,7 @@
             pin.color = bulkSelectedColor;
             if (!Array.isArray(pin.tags)) pin.tags = [];
             if (sharedTag && !pin.tags.includes(sharedTag)) pin.tags.push(sharedTag);
-            if (sharedNote) pin.notes.unshift({ id: 'n_' + Date.now() + Math.random(), text: sharedNote, time: timestamp });
+            if (sharedNote && (isIndividualAddress(pin.address) || isIndividualAddress(pin.title))) pin.notes.unshift({ id: 'n_' + Date.now() + Math.random(), text: sharedNote, time: timestamp });
           }
         } else {
           pins.unshift({
@@ -961,6 +1074,7 @@
     async function runBatchPasteGeocode() {
       const lines = document.getElementById('paste-addresses-textarea').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 30);
       if (!lines.length) return showToast('Paste at least one address first');
+      if (lines.some(line => !isIndividualAddress(line))) return showToast('Each line needs an individual property address with a street number. Street-only entries cannot be logged.');
       const sharedNote = document.getElementById('paste-shared-note').value.trim();
       const progressEl = document.getElementById('paste-progress');
       const runBtn = document.getElementById('run-paste-btn');
@@ -1178,6 +1292,13 @@
         renderSidebar();
       };
 
+      document.getElementById('btn-do-not-call').onclick = () => {
+        const pin = pins.find(p => p.id === selectedPinId);
+        if (!pin) return;
+        pin.icon = '⛔'; pin.color = '#dc2626';
+        savePins(); syncAllMarkers(); openDrawer(pin.id);
+        showToast('This address is marked Do Not Call.');
+      };
       document.getElementById('btn-add-custom-tag').onclick = () => {
         const pin = pins.find(p => p.id === selectedPinId);
         const inp = document.getElementById('custom-tag-input');
@@ -1210,6 +1331,12 @@
         const input = document.getElementById('new-note-input');
         const text = input.value.trim();
         if (!pin || !text) return;
+        if (!isIndividualAddress(pin.address) && !isIndividualAddress(pin.title)) {
+          const address = confirmIndividualAddress('');
+          if (!address) return;
+          pin.address = address;
+          pin.title = address.split(',')[0];
+        }
         pin.notes.unshift({ id: 'n_' + Date.now(), text, time: new Date().toLocaleString() });
         input.value = '';
         savePins();
@@ -1227,26 +1354,22 @@
       };
 
       document.getElementById('btn-zoom-in').onclick = () => {
+        startupLocationCancelled = true;
         if (engine === 'leaflet' && lMap) lMap.zoomIn();
         else if (engine === 'google' && gMap) gMap.setZoom(gMap.getZoom() + 1);
       };
       document.getElementById('btn-zoom-out').onclick = () => {
+        startupLocationCancelled = true;
         if (engine === 'leaflet' && lMap) lMap.zoomOut();
         else if (engine === 'google' && gMap) gMap.setZoom(gMap.getZoom() - 1);
       };
 
-      document.getElementById('btn-locate').onclick = () => {
-        if (!navigator.geolocation) return showToast('Geolocation not supported');
-        showToast('Locating your position...');
-        navigator.geolocation.getCurrentPosition(
-          (pos) => flyToLocation(pos.coords.latitude, pos.coords.longitude, 19),
-          () => showToast('Unable to retrieve location')
-        );
-      };
+      document.getElementById('btn-locate').onclick = () => locateUser();
+      document.getElementById('map-view').onchange = e => { mapView = e.target.value; applyMapView(); };
 
       document.getElementById('btn-toggle-labels').onclick = (e) => {
         showLabels = !showLabels;
-        if (lMap && lStreetLabelLayer) showLabels ? lStreetLabelLayer.addTo(lMap) : lStreetLabelLayer.remove();
+        applyMapView();
         e.target.textContent = `Streets: ${showLabels ? 'ON' : 'OFF'}`;
       };
 
@@ -1256,7 +1379,8 @@
         scheduleHouseNumbersFetch();
       };
 
-      document.getElementById('btn-select-area').onclick = startAreaSelection;
+      document.getElementById('btn-select-area').onclick = () => startAreaSelection('update');
+      document.getElementById('btn-clear-area').onclick = () => startAreaSelection('clear');
       document.getElementById('close-bulk-modal').onclick = () => document.getElementById('bulk-modal').classList.add('hidden');
       document.getElementById('cancel-bulk-btn').onclick = () => document.getElementById('bulk-modal').classList.add('hidden');
       document.getElementById('bulk-check-all').onclick = () => { bulkCandidates.forEach(c => c.checked = true); renderBulkList(); };
@@ -1312,6 +1436,7 @@
       let searchTimer = null;
 
       searchInput.oninput = () => {
+        startupLocationCancelled = true;
         const q = searchInput.value.trim();
         clearSearchBtn.classList.toggle('hidden', !q);
         clearTimeout(searchTimer);

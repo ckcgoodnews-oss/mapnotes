@@ -53,3 +53,7 @@ Physical Apple-device review remains to be done after publishing.
 
 No build command, dependency installation, API key, or custom domain is required for the default ArcGIS view.
 Optional Google Maps mode requires your own Google configuration and internet access.
+
+## Map controls
+
+The app requests location at startup. The target button retries GPS centering. View switches between Satellite + streets, Satellite, and Street map. Clear Area deletes saved pins within a drawn box only after count confirmation, preserving other records and service hours. Help opens the bundled usage guide, which is also cached for offline access.

@@ -1,0 +1,109 @@
+MapNotes Usage Guide
+
+For the GitHub Pages web app on iPhone, iPad, Android, and desktop.
+
+Start on iPhone or iPad
+
+Once the site is published, open https://ckcgoodnews-oss.github.io/mapnotes/ in Safari while connected to the internet. If you see a 404 page, the owner needs to enable GitHub Pages or wait for deployment.
+
+In Safari, choose Share > Add to Home Screen. If Open as Web App is offered, leave it enabled. Open MapNotes from its Home Screen icon and continue using that same app for your records.
+
+Allow location access when prompted: MapNotes tries to start at your GPS location. If permission is denied or GPS times out, it keeps the last viewed area, a saved pin area, or its default map. Use the target button to try again. The web app starts empty. No Apple Developer membership or MapNotes sign-in is required. On Android or a computer, you can also open the same website in a browser.
+
+Your records and other users
+
+Everyone can open the same website, but pins, household names, tags, visit notes, and hours are stored locally in the browser or installed web app being used. There is no automatic sharing or syncing between devices.
+
+Use your usual device and the same browser or Home Screen app each time. Do not assume Safari and a Home Screen installation share the same storage. Private browsing is not suitable for keeping lasting records.
+
+This version has no separate user accounts or app password. People using the same browser profile may see the same records. Use your device lock to control access.
+
+The application does not automatically upload your records to GitHub. Online maps and address searches send their normal map or lookup requests to external providers. Keep personal backup files out of the public repository.
+
+Change the map view
+
+Use the View dropdown in the toolbar. Satellite + streets shows imagery with an optional street overlay. Satellite shows imagery without that overlay. Street map shows a road map with built-in labels. Your choice is remembered on this device.
+
+The Streets toggle is available for the ArcGIS Satellite + streets view. Street map labels are part of its base map. All three map views need internet for new map tiles.
+
+Clear records in a selected area
+
+Export a backup first if you might need the records again. Tap Clear Area, then drag a rectangle over the map. The app counts saved pins inside the rectangle and asks you to confirm deletion. Cancel leaves your records unchanged.
+
+Confirming removes each selected pin and its household name, tags, follow-up date, and visit notes from this device. Records outside the rectangle and service hours are kept. There is no undo. Only saved records are cleared; the map imagery, road names, and provider house-number labels remain visible.
+
+Find an address and add a pin
+
+Enter a street address or place in the top search field, including the city when possible. Tap a search result to move to that location. Confirm the individual property address, including its street number, to create the pin. A street name alone is not accepted. Search requires internet.
+
+Alternatively, move around the map and tap a roof or location, then confirm its numbered property address to create a pin. Each tap can create another pin; tap an existing marker to edit its record.
+
+Drag a pin to adjust its position. Moving it saves its coordinates, but does not automatically correct the displayed address. Check the address against the actual location and edit the title if necessary.
+
+Use + and minus to zoom, or pinch the map. The target button centers the map on your location when you allow location access. Streets: ON shows road labels; # Num: ON requests house numbers. Number coverage depends on the area and available data.
+
+Record a visit
+
+Tap a pin or a saved directory entry to open its details. Edit the Address / Street Label title, Householder Name, and Next Return Visit date as needed. Those fields save locally as you edit or select them.
+
+Choose a Visit Status / Icon and Pin Color. Use Mark Do Not Call to flag an address you choose as an exclusion. This does not identify or verify any resident’s criminal history. Add a custom tag using the + Add tag field and Add button. Remove a saved tag with its small x.
+
+Visit logs belong to individual property addresses, not streets. Older records with only a street name will require a numbered property address before a new visit can be logged. Type your visit note in the conversation box, then tap Log Visit. The saved note appears with a timestamp. Text left in the conversation box without tapping Log Visit is not a saved visit.
+
+Quick Tag buttons add a saved tag and fill the note box with the selected wording. Tap Log Visit if you also want that wording recorded in the dated visit history.
+
+Tap the x at the top of the detail panel to close it. Scroll inside the panel to reach lower controls. If the keyboard covers controls, dismiss it and scroll.
+
+Find saved records
+
+Tap the menu button beside MapNotes to open or close Territory Doors. Use its search field to filter saved addresses, householders, tags, and notes. The status buttons filter the directory by visit icon.
+
+Tap a directory entry to open its details. Closing the directory gives you more room to view the map on a small screen.
+
+Add several addresses
+
+Paste: enter one complete numbered property address per line, up to 30 addresses per run. Choose a status, color, and optional shared note, then tap Geocode & Pin All. This requires internet. Review the resulting locations and any addresses that did not resolve.
+
+Select: draw a rectangle over the map. Review the candidate addresses, uncheck unwanted entries, choose a status and color, and optionally enter a Global Tag or Shared Visit Note. Tap Apply to Selected. Existing pins can be updated and new pins created. Address discovery requires internet and may not find every building.
+
+Reports and hours
+
+Tap Report for the territory status counts and saved hours. Enter a positive number of hours, such as 1.5, and tap Add Time. This records a total; it is not a running stopwatch.
+
+The Monthly Service Hours label does not mean the total resets automatically each month. Export a backup before using Reset to set the hours to zero.
+
+Back up and move your records
+
+Open Territory Doors and tap Export. Save the downloaded mapnotes-territory-YYYY-MM-DD.json file in Files or another location you control. The backup includes pins, tags, notes, follow-up dates, and service hours. It does not contain map tiles.
+
+Export after a session and before changing devices, importing data, or clearing anything. Keep older backups separately if exporting again on the same date. Clearing browser/site data can remove local records; storage on the device is not a backup.
+
+To restore or transfer, copy a trusted MapNotes JSON backup to the destination device. Open MapNotes there, then tap Import or Import Android Backup and select the file.
+
+Import REPLACES the current pins rather than merging them. A standard exported backup also replaces the hours. There is no import confirmation step, so export your current records first. Changes made afterward on different devices remain separate.
+
+Offline use
+
+Open the app online first so its interface can be cached. Previously saved records can then be viewed or edited locally. Log Visit and save your changes as usual. Test this on your device before depending on it away from a connection.
+
+Downloaded offline maps are not implemented. Satellite imagery, street tiles, house-number lookups, and address search require internet. A map already visible on screen may disappear when you move, zoom, or reopen the app offline.
+
+There is no background upload queue or later synchronization with other users. Your edits stay on this device until you export or transfer them. Save a copy of this help file if you want it available offline.
+
+Delete or start over
+
+Delete in a pin detail panel removes that pin and its associated details immediately; there is no confirmation or undo.
+
+Clear All (Fresh Start) asks for confirmation, then removes all saved pins, tags, notes, and hours from this browser/app storage. It does not remove separately exported backup files. Export before deleting anything you might need.
+
+Troubleshooting
+
+Missing street labels: connect to the internet, turn Streets ON, and zoom to neighborhood level. House numbers may be unavailable even where street names are visible.
+
+Location unavailable: allow location access for Safari or the web app in device settings and use the HTTPS site. GPS centering does not download maps.
+
+Records appear empty: check that you opened the same device, browser, and Home Screen app used previously. Do not clear site data as a troubleshooting step. Restore a backup if needed.
+
+Import says Invalid JSON backup file: choose an original MapNotes .json export rather than an APK, ZIP, screenshot, or edited document.
+
+Map settings: the gear button opens Map Engine Settings. Leave the optional Google Maps key blank for the default ArcGIS satellite view. Use Default Satellite returns to that mode.
