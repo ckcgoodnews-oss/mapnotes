@@ -12,7 +12,7 @@ Allow location access when prompted: MapNotes tries to start at your GPS locatio
 
 Your records and other users
 
-Everyone can open the same website, but pins, household names, tags, visit notes, and hours are stored locally in the browser or installed web app being used. There is no automatic sharing or syncing between devices.
+Everyone can open the same website, but pins, household names, tags, visit notes, and hours are stored locally in the browser or installed web app being used. There is no automatic sharing or syncing between devices. Records are stored as JSON in browser localStorage; the app does not add its own encryption or password protection. Exported JSON files are readable files, so choose their storage and sharing location carefully.
 
 Use your usual device and the same browser or Home Screen app each time. Do not assume Safari and a Home Screen installation share the same storage. Private browsing is not suitable for keeping lasting records.
 
@@ -46,7 +46,7 @@ Record a visit
 
 Tap a pin or a saved directory entry to open its details. Edit the Address / Street Label title, Householder Name, and Next Return Visit date as needed. Those fields save locally as you edit or select them.
 
-Choose a Visit Status / Icon and Pin Color. Use Mark Do Not Call to flag an address you choose as an exclusion. This does not identify or verify any resident’s criminal history. Add a custom tag using the + Add tag field and Add button. Remove a saved tag with its small x.
+Choose a Visit Status / Icon and Pin Color. Select ✅ Done to mark this address completed. Done changes its status icon without deleting notes or tags; it is also available in Paste, Select, the directory status filters, and Report. Use Mark Do Not Call to flag an address you choose as an exclusion. This does not identify or verify any resident’s criminal history. Add a custom tag using the + Add tag field and Add button. Remove a saved tag with its small x.
 
 Visit logs belong to individual property addresses, not streets. Older records with only a street name will require a numbered property address before a new visit can be logged. Type your visit note in the conversation box, then tap Log Visit. The saved note appears with a timestamp. Text left in the conversation box without tapping Log Visit is not a saved visit.
 

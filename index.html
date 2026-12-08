@@ -441,6 +441,7 @@
 
     const STATUS_PRESETS = [
       { icon: '🚪', label: 'Not Home', color: '#475569' },
+      { icon: '✅', label: 'Done', color: '#16a34a' },
       { icon: '🔄', label: 'Return Visit', color: '#0284c7' },
       { icon: '📖', label: 'Bible Study', color: '#16a34a' },
       { icon: '📄', label: 'Lit. Left', color: '#7c3aed' },
@@ -1173,7 +1174,7 @@
 
       const listEl = document.getElementById('saved-list');
       if (!filtered.length) {
-        listEl.innerHTML = `<div class="text-center py-10 px-4 text-xs text-slate-400">No doors saved yet. Tap any building roof on the map, use <strong>Select Area</strong>, or click <strong>Load Pre-Tagged</strong> above.</div>`;
+        listEl.innerHTML = `<div class="text-center py-10 px-4 text-xs text-slate-400">No matching doors. Clear the filters, add a numbered property address, or use <strong>Import Android Backup</strong>.</div>`;
         return;
       }
 
