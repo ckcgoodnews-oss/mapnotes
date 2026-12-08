@@ -236,6 +236,7 @@
         </div>
       </div>
 
+      <p class="px-3 py-1 text-xs text-slate-400">Import accepts backups or a private Do Not Call JSON list. Imported exclusions are kept during resets.</p>
       <!-- Status Summary Strip -->
       <div id="sidebar-stats-strip" class="px-3 py-2 border-b border-white/10 grid grid-cols-4 gap-1 text-center text-[10px] bg-slate-900/50"></div>
 
@@ -437,6 +438,9 @@
     const STORAGE_GMAPS_KEY = 'mapnotes_gmaps_api_key';
     const STORAGE_VIEW_KEY = 'mapnotes_view_v1';
     const STORAGE_CENTER_KEY = 'mapnotes_center_v1';
+    const STORAGE_DNC_KEY = 'mapnotes_private_dnc_v1';
+    let privateDncAddresses = [];
+    try { const saved = JSON.parse(localStorage.getItem(STORAGE_DNC_KEY) || '[]'); if (Array.isArray(saved)) privateDncAddresses = saved; } catch {}
     const INDIANA_GIS_URL = 'https://gisdata.in.gov/server/rest/services/Hosted/Address_Points_of_Indiana_Current/FeatureServer/0/query';
 
     const STATUS_PRESETS = [
@@ -487,6 +491,7 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       initUIControls();
+      applyProtectedDoNotCalls();
       renderSidebar();
       const initial = initialMapView();
       initLeafletMap(initial.center, initial.zoom);
@@ -544,6 +549,7 @@
     }
 
     function savePins() {
+      applyProtectedDoNotCalls();
       localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(pins));
       renderSidebar();
     }
@@ -786,6 +792,54 @@
       } catch { return []; }
     }
 
+    function normalizeDncAddress(text) {
+      const words = {STREET:'ST',ROAD:'RD',AVENUE:'AVE',BOULEVARD:'BLVD',DRIVE:'DR',LANE:'LN',COURT:'CT',PLACE:'PL',HIGHWAY:'HWY',NORTH:'N',SOUTH:'S',EAST:'E',WEST:'W',CIRCLE:'CIR',PARKWAY:'PKWY'};
+      return String(text || '').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\b(?:STREET|ROAD|AVENUE|BOULEVARD|DRIVE|LANE|COURT|PLACE|HIGHWAY|NORTH|SOUTH|EAST|WEST|CIRCLE|PARKWAY)\b/g,w=>words[w]).replace(/\s+/g,' ').trim();
+    }
+
+    function matchesPrivateDnc(pin) {
+      const full = normalizeDncAddress(pin.address);
+      let parts = String(pin.address || '').split(',');
+      const street = /^\s*\d+[A-Za-z]?\s*$/.test(parts[0]) && parts.length > 1 ? parts.slice(0,2).join(' ') : parts[0];
+      const streetKeys = [normalizeDncAddress(street),normalizeDncAddress(pin.title)];
+      return privateDncAddresses.some(entry => {
+        if (!entry || typeof entry.address !== 'string') return false;
+        if (!streetKeys.includes(normalizeDncAddress(entry.address))) return false;
+        const city = normalizeDncAddress(entry.city);
+        const zip = String(entry.zip || '').match(/^\d{5}/)?.[0];
+        // Avoid a match on a common street name in another city.
+        return (city && (' '+full+' ').includes(' '+city+' ')) || (zip && (' '+full+' ').includes(' '+zip+' '));
+      });
+    }
+
+    function isProtectedDnc(pin) { return !!pin && (pin.protectedDoNotCall === true || matchesPrivateDnc(pin)); }
+
+    function applyProtectedDoNotCalls() {
+      pins.forEach(pin => { if (isProtectedDnc(pin)) {pin.protectedDoNotCall=true;pin.icon='⛔';pin.color='#dc2626';} });
+    }
+
+    function mergeWithProtectedPins(incoming) {
+      const protectedPins = pins.filter(isProtectedDnc);
+      const protectedIds = new Set(protectedPins.map(p=>p.id));
+      return [...protectedPins, ...incoming.filter(p=>!protectedIds.has(p.id))];
+    }
+
+    function importPrivateDncList(imported) {
+      if (!Array.isArray(imported.addresses) || imported.addresses.length > 100000) throw new Error('Invalid private list');
+      const incoming = imported.addresses.map(entry => {
+        if (!entry || typeof entry.address !== 'string' || !isIndividualAddress(entry.address)) throw new Error('Each list entry needs a numbered property address');
+        const item = {address:entry.address.trim(),city:String(entry.city || '').trim(),state:String(entry.state || '').trim(),zip:String(entry.zip || '').trim()};
+        if (!item.city && !/^\d{5}/.test(item.zip)) throw new Error('City or ZIP required for a reliable match');
+        return item;
+      });
+      const unique = new Map([...privateDncAddresses,...incoming].map(e=>[[e.address,e.city,e.zip].map(normalizeDncAddress).join('|'),e]));
+      const updated = [...unique.values()];
+      localStorage.setItem(STORAGE_DNC_KEY,JSON.stringify(updated));
+      privateDncAddresses = updated;
+      savePins();syncAllMarkers();
+      showToast(`Saved ${updated.length} private Do Not Call addresses on this device. No bulk geocoding or upload.`);
+    }
+
     function isIndividualAddress(address) {
       return /^\s*\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?(?:\s+1\/2)?\s+\S+/.test(address || '');
     }
@@ -877,9 +931,10 @@
     }
 
     function clearAreaContents(sw, ne) {
-      const toDelete = pins.filter(p => pinInsideArea(p,sw,ne));
-      if (!toDelete.length) { showToast('No saved records inside this area.'); return; }
-      if (!confirm(`Delete ${toDelete.length} saved record(s) inside this area, including their names, tags and visit notes? Records outside the box and service hours will stay. Export a backup first if needed. This cannot be undone.`)) return;
+      const inArea = pins.filter(p => pinInsideArea(p,sw,ne));
+      const toDelete = inArea.filter(p => !isProtectedDnc(p));
+      if (!toDelete.length) { showToast(inArea.length ? 'Only protected Do Not Call records are in this area; they were kept.' : 'No saved records inside this area.'); return; }
+      if (!confirm(`Delete ${toDelete.length} saved record(s) inside this area, including their names, tags and visit notes? Protected Do Not Call records, records outside the box and service hours will stay. Export a backup first if needed. This cannot be undone.`)) return;
       const ids = new Set(toDelete.map(p => p.id));
       pins = pins.filter(p => !ids.has(p.id));
       if (ids.has(selectedPinId)) {
@@ -1035,7 +1090,7 @@
       let updatedCount = 0;
 
       bulkCandidates.forEach(c => {
-        if (!c.checked) return;
+        if (!c.checked || (c.existingPinId && isProtectedDnc(pins.find(p=>p.id===c.existingPinId)))) return;
         updatedCount++;
         if (c.existingPinId) {
           const pin = pins.find(p => p.id === c.existingPinId);
@@ -1216,8 +1271,9 @@
       drawer.classList.remove('hidden');
 
       const titleInput = document.getElementById('detail-title');
+      titleInput.readOnly = isProtectedDnc(pin);
       titleInput.value = pin.title;
-      titleInput.oninput = () => { pin.title = titleInput.value; savePins(); };
+      titleInput.oninput = () => { if (isProtectedDnc(pin)) return; pin.title = titleInput.value; savePins(); };
 
       const hhInput = document.getElementById('detail-householder');
       hhInput.value = pin.householder || '';
@@ -1228,6 +1284,8 @@
       fuInput.onchange = () => { pin.followupDate = fuInput.value; savePins(); };
 
       document.getElementById('detail-address').textContent = pin.address;
+      document.getElementById('delete-pin-btn').disabled = isProtectedDnc(pin);
+      document.getElementById('delete-pin-btn').textContent = isProtectedDnc(pin) ? 'Protected Do Not Call' : 'Delete';
 
       // Render structured tags
       const tagsContainer = document.getElementById('detail-tags-list');
@@ -1245,7 +1303,7 @@
       renderPresetPicker(
         'detail-icon-grid', 'detail-color-grid',
         () => pin.icon,
-        (ic, col) => { pin.icon = ic; if (col) pin.color = col; savePins(); syncAllMarkers(); openDrawer(pin.id); },
+        (ic, col) => { if (isProtectedDnc(pin)) { showToast('Imported Do Not Call status is protected.'); return; } pin.icon = ic; if (col) pin.color = col; savePins(); syncAllMarkers(); openDrawer(pin.id); },
         () => pin.color,
         (col) => { pin.color = col; savePins(); syncAllMarkers(); openDrawer(pin.id); }
       );
@@ -1346,6 +1404,7 @@
 
       document.getElementById('delete-pin-btn').onclick = () => {
         if (!selectedPinId) return;
+        if (isProtectedDnc(pins.find(p=>p.id===selectedPinId))) return showToast('Imported Do Not Call records are protected from deletion.');
         pins = pins.filter(p => p.id !== selectedPinId);
         selectedPinId = null;
         document.getElementById('right-drawer').classList.add('hidden');
@@ -1472,22 +1531,22 @@
 
       // Fresh No-Data Reset
       document.getElementById('btn-reset-blank').onclick = () => {
-        if (!confirm('Clear all saved householders, tags, notes, and service hours for a fresh blank start?')) return;
-        pins = [];
+        if (!confirm('Clear ordinary saved records and service hours? Imported Do Not Call records and the private address list will be kept.')) return;
+        pins = pins.filter(isProtectedDnc);
         serviceHours = 0;
         selectedPinId = null;
         document.getElementById('right-drawer').classList.add('hidden');
-        localStorage.setItem(STORAGE_PINS_KEY, '[]');
+        localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(pins));
         localStorage.setItem(STORAGE_HOURS_KEY, '0');
         localStorage.setItem(STORAGE_INIT_KEY, 'true');
         savePins();
         syncAllMarkers();
-        showToast('Fresh reset complete — all data cleared');
+        showToast('Reset complete. Protected Do Not Call records were kept.');
       };
 
       // Restore Pre-Tagged Householders
       document.getElementById('btn-restore-pretagged').onclick = () => {
-        pins = JSON.parse(JSON.stringify(PRETAGGED_HOUSEHOLDERS));
+        pins = mergeWithProtectedPins(JSON.parse(JSON.stringify(PRETAGGED_HOUSEHOLDERS)));
         localStorage.setItem(STORAGE_INIT_KEY, 'true');
         savePins();
         syncAllMarkers();
@@ -1497,7 +1556,7 @@
       // Export JSON (Uses native AndroidBridge on APK so Downloads/Share works cleanly, or standard browser download on desktop)
       document.getElementById('btn-export').onclick = () => {
         const filename = `mapnotes-territory-${new Date().toISOString().slice(0, 10)}.json`;
-        const jsonStr = JSON.stringify({ version: 2, exportedAt: new Date().toISOString(), pins, serviceHours }, null, 2);
+        const jsonStr = JSON.stringify({ version: 2, exportedAt: new Date().toISOString(), pins, serviceHours, privateDoNotCallAddresses:privateDncAddresses }, null, 2);
         if (window.MapNotesIOS && typeof window.MapNotesIOS.saveExportFile === 'function') {
           window.MapNotesIOS.saveExportFile(filename, jsonStr);
           return;
@@ -1514,7 +1573,7 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
         showToast('Exported ' + pins.length + ' householder(s)');
       };
 
@@ -1525,9 +1584,11 @@
         reader.onload = () => {
           try {
             const imported = JSON.parse(reader.result);
-            if (Array.isArray(imported)) pins = imported;
+            if (imported && imported.kind === 'mapnotes-private-do-not-call-v1') { importPrivateDncList(imported); return; }
+            if (Array.isArray(imported)) pins = mergeWithProtectedPins(imported);
             else if (imported && Array.isArray(imported.pins)) {
-              pins = imported.pins;
+              if (Array.isArray(imported.privateDoNotCallAddresses)) importPrivateDncList({addresses:imported.privateDoNotCallAddresses});
+              pins = mergeWithProtectedPins(imported.pins);
               if (typeof imported.serviceHours === 'number') {
                 serviceHours = imported.serviceHours;
                 localStorage.setItem(STORAGE_HOURS_KEY, String(serviceHours));
@@ -1538,7 +1599,7 @@
             savePins();
             syncAllMarkers();
             showToast(`Imported ${pins.length} householder(s) & tags`);
-          } catch { showToast('Invalid JSON backup file'); }
+          } catch { showToast('Invalid JSON file. Choose a MapNotes backup or private Do Not Call address list.'); }
         };
         reader.readAsText(file);
         e.target.value = '';

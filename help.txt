@@ -30,7 +30,7 @@ Clear records in a selected area
 
 Export a backup first if you might need the records again. Tap Clear Area, then drag a rectangle over the map. The app counts saved pins inside the rectangle and asks you to confirm deletion. Cancel leaves your records unchanged.
 
-Confirming removes each selected pin and its household name, tags, follow-up date, and visit notes from this device. Records outside the rectangle and service hours are kept. There is no undo. Only saved records are cleared; the map imagery, road names, and provider house-number labels remain visible.
+Imported protected Do Not Call pins are kept. Confirming removes each selected ordinary pin and its household name, tags, follow-up date, and visit notes from this device. Records outside the rectangle and service hours are kept. There is no undo. Only saved records are cleared; the map imagery, road names, and provider house-number labels remain visible.
 
 Find an address and add a pin
 
@@ -80,7 +80,7 @@ Export after a session and before changing devices, importing data, or clearing 
 
 To restore or transfer, copy a trusted MapNotes JSON backup to the destination device. Open MapNotes there, then tap Import or Import Android Backup and select the file.
 
-Import REPLACES the current pins rather than merging them. A standard exported backup also replaces the hours. There is no import confirmation step, so export your current records first. Changes made afterward on different devices remain separate.
+Normal backup import REPLACES ordinary pins rather than merging them, while current protected Do Not Call pins are kept. A standard exported backup also replaces the hours. There is no import confirmation step, so export your current records first. Changes made afterward on different devices remain separate.
 
 Offline use
 
@@ -92,9 +92,9 @@ There is no background upload queue or later synchronization with other users. Y
 
 Delete or start over
 
-Delete in a pin detail panel removes that pin and its associated details immediately; there is no confirmation or undo.
+Delete is disabled for imported protected Do Not Call pins. For other records, Delete in a pin detail panel removes that pin and its associated details immediately; there is no confirmation or undo.
 
-Clear All (Fresh Start) asks for confirmation, then removes all saved pins, tags, notes, and hours from this browser/app storage. It does not remove separately exported backup files. Export before deleting anything you might need.
+Clear All (Fresh Start) asks for confirmation, then removes ordinary pins and service hours. Imported protected Do Not Call records and the private address list are kept. It does not remove separately exported backup files. Export before deleting anything you might need.
 
 Troubleshooting
 
@@ -107,3 +107,7 @@ Records appear empty: check that you opened the same device, browser, and Home S
 Import says Invalid JSON backup file: choose an original MapNotes .json export rather than an APK, ZIP, screenshot, or edited document.
 
 Map settings: the gear button opens Map Engine Settings. Leave the optional Google Maps key blank for the default ArcGIS satellite view. Use Default Satellite returns to that mode.
+
+PRIVATE DO NOT CALL LISTS
+
+Import accepts a private MapNotes Do Not Call address JSON list. Entries match local saved or newly entered addresses by numbered street address plus city or ZIP. No bulk geocoding is performed. Entries without coordinates do not create markers by themselves. Imported protected entries survive ordinary deletion, clearing, resets, restores, and backup import; exports include the list. This is a local safeguard, not owner-only security. Clearing site data or uninstalling can remove it. Do not publish the private list or backups.

@@ -6,3 +6,7 @@ Thumbs.db
 *Backup*.json
 .env
 .env.*
+
+private/
+*.csv
+*private-do-not-call*.json
