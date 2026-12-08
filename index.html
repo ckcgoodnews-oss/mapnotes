@@ -1,0 +1,1460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>MapNotes</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="stylesheet" href="vendor/tailwind.css" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <style>
+    html, body, #map-container, #leaflet-map, #google-map {
+      height: 100%;
+      height: 100dvh;
+      width: 100vw;
+      max-width: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.90);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+    .building-badge {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+      font-size: 17px;
+      cursor: grab;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+      user-select: none;
+    }
+    .building-badge:hover {
+      transform: scale(1.14);
+      z-index: 9999 !important;
+    }
+    .building-badge.selected-ring {
+      box-shadow: 0 0 0 4px #38bdf8, 0 6px 18px rgba(0, 0, 0, 0.7);
+      transform: scale(1.16);
+    }
+    .house-num-label {
+      background: rgba(15, 23, 42, 0.88);
+      color: #fef08a;
+      border: 1px solid rgba(250, 204, 21, 0.65);
+      border-radius: 4px;
+      padding: 1px 4px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.75);
+      transform: translate(-50%, -50%);
+    }
+    .street-labels-tile {
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.95)) contrast(1.15);
+    }
+    .select-crosshair {
+      cursor: crosshair !important;
+      touch-action: none;
+    }
+    .leaflet-control-attribution {
+      max-width: calc(100vw - 96px);
+      font-size: 9px; line-height: 1.3;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+
+:root { --toolbar-bottom:112px; }
+*, *::before, *::after { box-sizing:border-box; }
+#left-sidebar, #right-drawer { top:var(--toolbar-bottom); min-height:0; max-width:calc(100% - 20px); }
+#left-sidebar > *, #right-drawer > * { flex-shrink:0; }
+#saved-list { min-height:0; flex-shrink:1; }
+#right-drawer { overflow-y:auto; overscroll-behavior:contain; }
+#detail-notes-list { flex:1 0 auto; min-height:80px; overflow:visible; }
+#right-drawer input, #right-drawer textarea { min-width:0; }
+#detail-color-grid { flex-wrap:wrap; }
+[id$="-modal"] > .glass-panel { max-height:calc(100dvh - 32px); overflow-y:auto; }
+@media (max-width:767px), (max-height:500px) {
+ #main-toolbar { gap:6px; }
+ #main-toolbar > :first-child { padding:4px 6px; }
+ #main-toolbar > :nth-child(2) { min-width:0; max-width:none; }
+ #main-toolbar > :nth-child(3) { width:100%; margin-left:0; flex-wrap:wrap; overflow-x:visible; }
+ #main-toolbar button { min-height:40px; min-width:40px; }
+ #left-sidebar, #right-drawer { bottom:8px; }
+ #right-drawer { left:10px; right:10px; width:auto; }
+ #right-drawer button, #left-sidebar button { min-height:36px; }
+ #right-drawer input, #right-drawer textarea { font-size:16px; }
+ #selection-overlay > .glass-panel { top:var(--toolbar-bottom); width:calc(100% - 24px); border-radius:12px; }
+}
+/* Keep the directory toggle functional at tablet/landscape breakpoints. */
+#left-sidebar[data-closed="true"] { transform: translateX(-115%) !important; }
+#left-sidebar[data-closed="false"] { transform: translateX(0) !important; }
+@media (max-height: 500px) {
+ #left-sidebar { overflow-y: auto; overscroll-behavior: contain; }
+ #saved-list { flex: 1 0 auto; min-height: 80px; overflow: visible; }
+}
+  </style>
+
+<style>
+ :root { --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px); --visual-top: 0px; --keyboard-inset: 0px; }
+ #main-toolbar { top: calc(12px + var(--safe-top) + var(--visual-top)); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); }
+ #left-sidebar, #right-drawer, #selection-overlay > .glass-panel { top: calc(var(--toolbar-height, 156px) + 20px + var(--safe-top) + var(--visual-top)); }
+ #left-sidebar[data-closed="true"] { transform: translateX(calc(-100% - 24px - var(--safe-left))) !important; }
+ #left-sidebar { left: calc(10px + var(--safe-left)); bottom: calc(8px + var(--safe-bottom) + var(--keyboard-inset)); max-width: calc(100% - 20px - var(--safe-left) - var(--safe-right)); }
+ #right-drawer { bottom: calc(8px + var(--safe-bottom) + var(--keyboard-inset)); right: calc(56px + var(--safe-right)); max-width: calc(100% - 20px - var(--safe-left) - var(--safe-right)); }
+ #map-zoom-controls { bottom: calc(24px + var(--safe-bottom) + var(--keyboard-inset)); right: calc(16px + var(--safe-right)); }
+ .leaflet-control-attribution { margin-bottom: var(--safe-bottom) !important; margin-left: var(--safe-left) !important; max-width: calc(100vw - 96px - var(--safe-left) - var(--safe-right)); }
+ @media (max-width: 767px), (max-height: 500px) { #right-drawer { left: calc(10px + var(--safe-left)); right: calc(10px + var(--safe-right)); width: auto; } }
+ input, textarea, select { min-width: 0; font-size: 16px !important; }
+ html.keyboard-open #left-sidebar { overflow-y: auto; }
+ html.keyboard-open #saved-list { flex: 1 0 auto; min-height: 80px; overflow: visible; }
+</style>
+
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="theme-color" content="#020617" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MapNotes" />
+</head>
+<body class="bg-slate-950 text-slate-100 select-none">
+
+  <div id="map-container" class="relative">
+    <div id="leaflet-map" class="z-0"></div>
+    <div id="google-map" class="z-0 hidden"></div>
+
+    <!-- Area Selection Overlay -->
+    <div id="selection-overlay" class="hidden fixed inset-0 z-40 select-crosshair bg-sky-950/15">
+      <div id="selection-box" class="hidden fixed border-2 border-dashed border-sky-400 bg-sky-400/25 pointer-events-none"></div>
+      <div class="fixed top-20 left-1/2 -translate-x-1/2 glass-panel px-4 py-2 rounded-full text-xs font-medium flex items-center gap-3 shadow-xl z-50">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-sky-400 animate-ping"></span>
+        <span>Drag box over buildings to bulk-set Visit Status, Tags &amp; Icon</span>
+        <button id="cancel-select-area" type="button" class="px-2.5 py-1 rounded-full bg-rose-500/80 hover:bg-rose-500 text-white font-semibold">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Top Floating Toolbar -->
+    <div id="main-toolbar" class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center gap-2 pointer-events-none">
+      <div class="glass-panel rounded-xl px-3 py-2 flex items-center gap-2 shadow-xl pointer-events-auto">
+        <button id="toggle-sidebar-btn" title="Toggle Territory & Summary Directory" class="p-1.5 rounded-lg hover:bg-white/10 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+        </button>
+        <div class="flex items-center gap-2">
+          <img src="favicon.png" alt="MapNotes" class="w-5 h-5 rounded" />
+          <span class="font-bold tracking-tight text-sm sm:text-base">MapNotes</span>
+        </div>
+      </div>
+
+      <!-- Search Bar -->
+      <div class="relative flex-1 min-w-[200px] max-w-md pointer-events-auto">
+        <div class="glass-panel rounded-xl flex items-center px-3 py-1.5 shadow-xl">
+          <svg class="w-4 h-4 text-slate-400 mr-2 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+          <input id="search-input" type="text" placeholder="Search street address or place..." class="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none" autocomplete="off" />
+          <button id="clear-search-btn" class="hidden text-slate-400 hover:text-white ml-1 text-xs">✕</button>
+        </div>
+        <div id="search-results" class="hidden absolute left-0 right-0 mt-1.5 glass-panel rounded-xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-white/10 z-50"></div>
+      </div>
+
+      <!-- Action Controls -->
+      <div class="glass-panel rounded-xl p-1.5 flex items-center gap-1.5 shadow-xl pointer-events-auto ml-auto max-w-full overflow-x-auto no-scrollbar">
+        <button id="btn-select-area" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0">
+          <span>⬚</span><span>Select</span>
+        </button>
+        <button id="btn-paste-list" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0">
+          <span>📋</span><span>Paste</span>
+        </button>
+        <button id="btn-summary-report" class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0">
+          <span>📊</span><span>Report</span>
+        </button>
+        <button id="btn-toggle-numbers" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/30 text-xs font-semibold shrink-0">
+          # Num: ON
+        </button>
+        <button id="btn-toggle-labels" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 text-xs font-semibold shrink-0">
+          Streets: ON
+        </button>
+        <button id="btn-locate" title="Center on My Location" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 shrink-0">🎯</button>
+        <button id="btn-settings" title="Map Engine Settings" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 shrink-0">⚙️</button>
+      </div>
+    </div>
+
+    <!-- Zoom Controls -->
+    <div id="map-zoom-controls" class="fixed bottom-6 right-4 z-20 flex flex-col gap-1.5 glass-panel p-1.5 rounded-xl shadow-xl">
+      <button id="btn-zoom-in" class="w-8 h-8 rounded-lg hover:bg-white/15 font-bold text-lg flex items-center justify-center">+</button>
+      <div id="zoom-level-indicator" class="text-[10px] text-center text-slate-300 font-mono">z18</div>
+      <button id="btn-zoom-out" class="w-8 h-8 rounded-lg hover:bg-white/15 font-bold text-lg flex items-center justify-center">−</button>
+    </div>
+
+    <!-- Left Sidebar: Territory & Householders Directory -->
+    <aside id="left-sidebar" class="-translate-x-[115%] md:translate-x-0 fixed top-28 md:top-20 bottom-3 left-2.5 w-[calc(100vw-20px)] sm:w-80 glass-panel rounded-2xl shadow-2xl z-30 flex flex-col transition-transform duration-200">
+      <div class="p-3 border-b border-white/10 space-y-2">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="font-bold text-sm">Territory Doors (<span id="pin-count">0</span>)</h2>
+            <p class="text-[11px] text-slate-400">Tap roof to log visit • Drag pin to adjust</p>
+          </div>
+          <div class="flex items-center gap-1">
+            <button id="btn-export" title="Export JSON Backup" class="px-2 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white text-[11px] font-semibold">Export</button>
+            <label title="Import JSON Backup" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium cursor-pointer">
+              Import<input id="input-import" type="file" accept=".json" class="hidden" />
+            </label>
+          </div>
+        </div>
+        <!-- Data Reset / Pre-Tagged Restore Strip -->
+        <div class="flex items-center gap-1.5">
+          <button id="btn-reset-blank" title="Wipe all pins & hours for a fresh blank slate" class="flex-1 px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 text-[11px] font-semibold">
+            🗑️ Clear All (Fresh Start)
+          </button>
+          <button id="btn-restore-pretagged" title="Import a MapNotes JSON backup" class="flex-1 px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/30 text-[11px] font-semibold">Import Android Backup</button>
+        </div>
+      </div>
+
+      <!-- Status Summary Strip -->
+      <div id="sidebar-stats-strip" class="px-3 py-2 border-b border-white/10 grid grid-cols-4 gap-1 text-center text-[10px] bg-slate-900/50"></div>
+
+      <!-- Filter Bar -->
+      <div class="p-2.5 border-b border-white/10 space-y-2">
+        <input id="sidebar-filter-text" type="text" placeholder="Search address, householder, tags, notes..." class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-white/10 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
+        <div id="sidebar-icon-filters" class="flex items-center gap-1 overflow-x-auto pb-0.5"></div>
+      </div>
+
+      <div id="saved-list" class="flex-1 overflow-y-auto p-2 space-y-1.5"></div>
+    </aside>
+
+    <!-- Right Detail Drawer: Householder, Structured Tags & Visit Log -->
+    <aside id="right-drawer" class="hidden fixed top-28 md:top-20 bottom-3 left-2.5 right-2.5 sm:left-auto sm:right-14 sm:w-96 glass-panel rounded-2xl shadow-2xl z-30 flex flex-col">
+      <div class="p-3.5 border-b border-white/10 flex items-start justify-between gap-2">
+        <div class="flex-1 min-w-0">
+          <input id="detail-title" type="text" class="w-full bg-transparent font-bold text-sm text-white border-b border-transparent focus:border-sky-400 focus:outline-none truncate" placeholder="Address / Street Label" />
+          <p id="detail-address" class="text-[11px] text-slate-300 mt-0.5 break-words"></p>
+        </div>
+        <button id="close-drawer-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <!-- Householder Info & Follow-Up Date -->
+      <div class="p-3 border-b border-white/10 bg-slate-900/40 grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">Householder Name</label>
+          <input id="detail-householder" type="text" placeholder="e.g., John / Sarah" class="w-full px-2 py-1 rounded bg-slate-950/80 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <div>
+          <label class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">Next Return Visit</label>
+          <input id="detail-followup" type="date" class="w-full px-2 py-1 rounded bg-slate-950/80 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-400" />
+        </div>
+      </div>
+
+      <!-- Structured Householder Tags -->
+      <div class="p-2.5 border-b border-white/10 bg-slate-900/25 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Saved Tags</label>
+          <div class="flex items-center gap-1">
+            <input id="custom-tag-input" type="text" placeholder="+ Add tag..." class="w-24 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/15 text-[11px] text-white focus:outline-none focus:border-sky-400" />
+            <button id="btn-add-custom-tag" type="button" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-[10px] font-semibold">Add</button>
+          </div>
+        </div>
+        <div id="detail-tags-list" class="flex flex-wrap gap-1 min-h-[20px]"></div>
+      </div>
+
+      <!-- Visit Status Preset & Color -->
+      <div class="p-3 border-b border-white/10 space-y-2">
+        <div>
+          <label class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block mb-1">Visit Status / Icon</label>
+          <div id="detail-icon-grid" class="grid grid-cols-4 gap-1.5"></div>
+        </div>
+        <div>
+          <label class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block mb-1">Pin Color</label>
+          <div id="detail-color-grid" class="flex items-center gap-2"></div>
+        </div>
+      </div>
+
+      <!-- Visit & Literature Log -->
+      <div class="flex-1 overflow-y-auto p-3 space-y-2" id="detail-notes-list"></div>
+
+      <!-- Quick Literature Chips + Append Visit Note -->
+      <div class="p-3 border-t border-white/10 bg-slate-900/70 rounded-b-2xl space-y-2">
+        <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
+          <span class="text-[10px] text-slate-400 shrink-0">Quick Tag:</span>
+          <button type="button" data-qtag="Not at Home" class="qtag-btn px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] shrink-0">Not at Home</button>
+          <button type="button" data-qtag="Left Tract" class="qtag-btn px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] shrink-0">📄 Tract</button>
+          <button type="button" data-qtag="Left Brochure" class="qtag-btn px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] shrink-0">📘 Brochure</button>
+          <button type="button" data-qtag="Left Magazine" class="qtag-btn px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] shrink-0">📰 Magazine</button>
+          <button type="button" data-qtag="Video Shown" class="qtag-btn px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] shrink-0">🎬 Video</button>
+        </div>
+        <textarea id="new-note-input" rows="2" placeholder="Conversation topic, scripture shared, language, best time..." class="w-full p-2 rounded-xl bg-slate-950/90 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 resize-none"></textarea>
+        <div class="flex items-center justify-between">
+          <button id="delete-pin-btn" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-medium">Delete</button>
+          <button id="add-note-btn" class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Log Visit</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Area Bulk-Selection Modal -->
+    <div id="bulk-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="glass-panel rounded-2xl max-w-xl w-full max-h-[88vh] flex flex-col shadow-2xl">
+        <div class="p-4 border-b border-white/10 flex items-center justify-between">
+          <div>
+            <h3 class="font-bold text-base">Area Selection — Bulk Status, Tags &amp; Note</h3>
+            <p id="bulk-subtitle" class="text-xs text-slate-300">Scanning buildings inside selected rectangle...</p>
+          </div>
+          <button id="close-bulk-modal" class="p-1 rounded-lg hover:bg-white/10 text-slate-300">✕</button>
+        </div>
+
+        <div class="p-4 border-b border-white/10 space-y-3 bg-slate-900/50">
+          <div>
+            <label class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block mb-1">Global Visit Status Icon</label>
+            <div id="bulk-icon-grid" class="grid grid-cols-4 gap-1.5"></div>
+          </div>
+          <div>
+            <label class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block mb-1">Global Pin Color</label>
+            <div id="bulk-color-grid" class="flex items-center gap-2"></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block mb-1">Global Tag (optional)</label>
+              <input id="bulk-shared-tag" type="text" placeholder="e.g., Saturday Territory" class="w-full px-3 py-1.5 rounded-lg bg-slate-950/90 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
+            </div>
+            <div>
+              <label class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block mb-1">Shared Visit Note (optional)</label>
+              <input id="bulk-shared-note" type="text" placeholder="e.g., Not at home" class="w-full px-3 py-1.5 rounded-lg bg-slate-950/90 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 py-2 border-b border-white/10 flex items-center justify-between text-xs bg-slate-950/40">
+          <span id="bulk-selected-count" class="font-semibold text-sky-300">0 buildings selected</span>
+          <div class="flex items-center gap-3">
+            <button id="bulk-check-all" class="text-slate-300 hover:text-white underline">Select All</button>
+            <button id="bulk-uncheck-all" class="text-slate-300 hover:text-white underline">Clear</button>
+          </div>
+        </div>
+
+        <div id="bulk-address-list" class="flex-1 overflow-y-auto p-3 space-y-1.5 min-h-[160px]"></div>
+
+        <div class="p-4 border-t border-white/10 flex items-center justify-end gap-2">
+          <button id="cancel-bulk-btn" class="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium">Cancel</button>
+          <button id="apply-bulk-btn" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Apply to Selected</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Batch Paste-a-List Modal -->
+    <div id="paste-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="glass-panel rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="font-bold text-base">Batch Geocode Address List</h3>
+            <p class="text-xs text-slate-300">Paste one street address per line to drop pins &amp; assign status globally.</p>
+          </div>
+          <button id="close-paste-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-300">✕</button>
+        </div>
+        <div id="paste-icon-grid" class="grid grid-cols-4 gap-1.5"></div>
+        <div id="paste-color-grid" class="flex items-center gap-2"></div>
+        <textarea id="paste-addresses-textarea" rows="5" placeholder="100 W Washington St, Indianapolis, IN&#10;200 E Washington St, Indianapolis, IN" class="w-full p-2.5 rounded-xl bg-slate-950 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 font-mono"></textarea>
+        <input id="paste-shared-note" type="text" placeholder="Optional shared note..." class="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
+        <div id="paste-progress" class="hidden text-xs text-sky-300 font-medium"></div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="cancel-paste-btn" class="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium">Cancel</button>
+          <button id="run-paste-btn" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Geocode &amp; Pin All</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Territory Summary & Service Timer Modal -->
+    <div id="report-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="glass-panel rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-base">Territory Summary &amp; Field Service Log</h3>
+          <button id="close-report-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-300">✕</button>
+        </div>
+        <div id="report-breakdown" class="grid grid-cols-2 gap-2 text-xs"></div>
+        <div class="p-3 rounded-xl bg-slate-900/70 border border-white/10 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-200">Monthly Service Hours</span>
+            <span id="service-hours-total" class="text-sm font-bold text-emerald-400">0.0 hrs</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="add-hours-input" type="number" step="0.5" min="0.5" placeholder="Add hours (e.g. 2.0)" class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white" />
+            <button id="btn-log-hours" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Add Time</button>
+            <button id="btn-reset-hours" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs">Reset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="glass-panel rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-base">Map Engine Settings</h3>
+          <button id="close-settings-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-300">✕</button>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Default mode works immediately with satellite imagery, street names, and rooftop house numbers. Optionally enter a Google Maps key below for 45° Hybrid view.
+        </p>
+        <input id="gmaps-key-input" type="password" placeholder="Optional Google Maps Key (Leave blank for default)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+        <div class="flex items-center justify-between pt-2">
+          <button id="clear-gmaps-key-btn" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-slate-300">Use Default Satellite</button>
+          <button id="save-gmaps-key-btn" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Save &amp; Apply</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium shadow-2xl border border-sky-400/40"></div>
+  </div>
+
+  <script>
+    const STORAGE_PINS_KEY = 'mapnotes_ministry_pins_v2';
+    const STORAGE_HOURS_KEY = 'mapnotes_ministry_hours_v2';
+    const STORAGE_INIT_KEY = 'mapnotes_ministry_initialized_v2';
+    const STORAGE_GMAPS_KEY = 'mapnotes_gmaps_api_key';
+    const INDIANA_GIS_URL = 'https://gisdata.in.gov/server/rest/services/Hosted/Address_Points_of_Indiana_Current/FeatureServer/0/query';
+
+    const STATUS_PRESETS = [
+      { icon: '🚪', label: 'Not Home', color: '#475569' },
+      { icon: '🔄', label: 'Return Visit', color: '#0284c7' },
+      { icon: '📖', label: 'Bible Study', color: '#16a34a' },
+      { icon: '📄', label: 'Lit. Left', color: '#7c3aed' },
+      { icon: '🏠', label: 'House', color: '#0d9488' },
+      { icon: '🏢', label: 'Apt/Biz', color: '#d97706' },
+      { icon: '⛔', label: 'Do Not Call', color: '#dc2626' },
+      { icon: '⭐', label: 'Priority', color: '#db2777' }
+    ];
+    const ICONS = STATUS_PRESETS.map(p => p.icon);
+    const COLORS = ['#0284c7', '#16a34a', '#dc2626', '#d97706', '#7c3aed', '#db2777', '#0d9488', '#475569'];
+
+    const PRETAGGED_HOUSEHOLDERS = [];
+
+    let pins = [];
+    if (!localStorage.getItem(STORAGE_INIT_KEY)) {
+      pins = JSON.parse(JSON.stringify(PRETAGGED_HOUSEHOLDERS));
+      localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(pins));
+      localStorage.setItem(STORAGE_INIT_KEY, 'true');
+    } else {
+      pins = JSON.parse(localStorage.getItem(STORAGE_PINS_KEY) || '[]');
+    }
+    pins.forEach(p => { if (!Array.isArray(p.tags)) p.tags = []; });
+
+    let serviceHours = parseFloat(localStorage.getItem(STORAGE_HOURS_KEY) || '0');
+    let gmapsApiKey = localStorage.getItem(STORAGE_GMAPS_KEY) || '';
+    let engine = 'leaflet';
+    let selectedPinId = null;
+    let activeIconFilter = 'ALL';
+    let showLabels = true;
+    let showHouseNumbers = true;
+
+    let lMap = null, lSatLayer = null, lStreetLabelLayer = null, lMarkers = {}, lHouseNumberLayer = null, houseNumFetchTimeout = null;
+    let gMap = null, gMarkers = {}, gGeocoder = null, gAutocompleteService = null, gPlacesService = null;
+
+    let bulkCandidates = [];
+    let bulkSelectedIcon = '🚪';
+    let bulkSelectedColor = '#475569';
+    let pasteSelectedIcon = '🔄';
+    let pasteSelectedColor = '#0284c7';
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initUIControls();
+      renderSidebar();
+      if (gmapsApiKey) loadGoogleMaps(gmapsApiKey);
+      else initLeafletMap();
+    });
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 3400);
+    }
+
+    function savePins() {
+      localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(pins));
+      renderSidebar();
+    }
+
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    function isInsideIndianaBounds(south, west, north, east) {
+      return !(east < -88.1 || west > -84.78 || north < 37.77 || south > 41.77);
+    }
+
+    async function queryFreeAddressPoints(south, west, north, east, maxResults = 350) {
+      const results = [];
+      if (isInsideIndianaBounds(south, west, north, east)) {
+        try {
+          const geometry = JSON.stringify({ xmin: west, ymin: south, xmax: east, ymax: north, spatialReference: { wkid: 4326 } });
+          const params = new URLSearchParams({
+            where: '1=1', geometry, geometryType: 'esriGeometryEnvelope', inSR: '4326',
+            spatialRel: 'esriSpatialRelIntersects', outFields: '*', returnGeometry: 'true',
+            outSR: '4326', resultRecordCount: String(maxResults), f: 'json'
+          });
+          const res = await fetch(`${INDIANA_GIS_URL}?${params.toString()}`);
+          const data = await res.json();
+          if (data && Array.isArray(data.features)) {
+            data.features.forEach(feat => {
+              const a = feat.attributes || {};
+              const geom = feat.geometry || {};
+              const lat = geom.y, lng = geom.x;
+              if (!lat || !lng) return;
+              const getAttr = (...keys) => {
+                for (const k of keys) {
+                  for (const actualKey of Object.keys(a)) {
+                    if (actualKey.toLowerCase() === k.toLowerCase() && a[actualKey] != null && String(a[actualKey]).trim() !== '') {
+                      return String(a[actualKey]).trim();
+                    }
+                  }
+                }
+                return '';
+              };
+              const houseNum = getAttr('add_number', 'house_num', 'housenumber', 'addr_num', 'st_num', 'address_number');
+              const preDir = getAttr('st_predir', 'predir', 'pre_dir');
+              const stName = getAttr('st_name', 'streetname', 'street_name', 'road_name');
+              const stType = getAttr('st_postyp', 'st_type', 'posttype', 'suffix');
+              const postDir = getAttr('st_posdir', 'postdir', 'post_dir');
+              const city = getAttr('post_comm', 'inc_muni', 'city', 'muni');
+              const state = getAttr('state') || 'IN';
+              const zip = getAttr('post_code', 'zip', 'zipcode');
+              const fullRaw = getAttr('full_addr', 'fulladdress', 'address', 'site_add');
+
+              const streetLine = [houseNum, preDir, stName, stType, postDir].filter(Boolean).join(' ');
+              const fullAddress = fullRaw || [streetLine, city, `${state} ${zip}`.trim()].filter(Boolean).join(', ');
+              const displayNum = houseNum || (fullAddress.match(/^\d+[A-Za-z0-9-]*/) || [''])[0];
+              if (displayNum || fullAddress) {
+                results.push({
+                  houseNumber: displayNum || fullAddress.split(' ')[0],
+                  shortTitle: streetLine || fullAddress.split(',')[0],
+                  fullAddress: fullAddress || `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+                  lat, lng, source: 'GIS'
+                });
+              }
+            });
+          }
+        } catch (err) {}
+      }
+
+      if (!results.length) {
+        try {
+          const bbox = `${south},${west},${north},${east}`;
+          const query = `[out:json][timeout:10];(node["addr:housenumber"](${bbox});way["addr:housenumber"](${bbox}););out center ${maxResults};`;
+          const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(query) });
+          const data = await res.json();
+          (data.elements || []).forEach(el => {
+            const lat = el.lat || (el.center && el.center.lat);
+            const lng = el.lon || (el.center && el.center.lon);
+            const tags = el.tags || {};
+            const num = tags['addr:housenumber'] || '';
+            const street = tags['addr:street'] || '';
+            const city = tags['addr:city'] || '';
+            if (lat && lng && num) {
+              const streetLine = `${num} ${street}`.trim();
+              results.push({ houseNumber: num, shortTitle: streetLine, fullAddress: [streetLine, city].filter(Boolean).join(', '), lat, lng, source: 'Map' });
+            }
+          });
+        } catch (e) {}
+      }
+      return results;
+    }
+
+    function initLeafletMap(center = [39.7684, -86.1581], zoom = 16) {
+      engine = 'leaflet';
+      document.getElementById('google-map').classList.add('hidden');
+      document.getElementById('leaflet-map').classList.remove('hidden');
+
+      if (!lMap) {
+        lMap = L.map('leaflet-map', { zoomControl: false, attributionControl: true, maxZoom: 21 }).setView(center, zoom);
+        lSatLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          maxNativeZoom: 19, maxZoom: 21, attribution: 'Imagery &copy; Esri'
+        }).addTo(lMap);
+
+        lStreetLabelLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+          maxNativeZoom: 19, maxZoom: 21, className: 'street-labels-tile', attribution: 'Roads &copy; Esri, HERE, Garmin, OpenStreetMap contributors'
+        }).addTo(lMap);
+
+        lMap.attributionControl.setPosition('bottomleft');
+        let lastStreetLabelError = 0;
+        lStreetLabelLayer.on('tileerror', () => {
+          if (showLabels && Date.now() - lastStreetLabelError > 15000) {
+            lastStreetLabelError = Date.now();
+            showToast('Street names could not load. Check your internet connection.');
+          }
+        });
+        lHouseNumberLayer = L.layerGroup().addTo(lMap);
+
+        lMap.on('click', async (e) => await handleMapClick(e.latlng.lat, e.latlng.lng));
+        lMap.on('moveend zoomend', () => {
+          document.getElementById('zoom-level-indicator').textContent = 'z' + lMap.getZoom();
+          scheduleHouseNumbersFetch();
+        });
+      }
+      document.getElementById('zoom-level-indicator').textContent = 'z' + lMap.getZoom();
+      syncAllMarkers();
+      scheduleHouseNumbersFetch();
+    }
+
+    function scheduleHouseNumbersFetch() {
+      if (engine !== 'leaflet' || !lMap) return;
+      clearTimeout(houseNumFetchTimeout);
+      if (!showHouseNumbers || lMap.getZoom() < 17) {
+        lHouseNumberLayer.clearLayers();
+        return;
+      }
+      houseNumFetchTimeout = setTimeout(fetchViewportHouseNumbers, 350);
+    }
+
+    async function fetchViewportHouseNumbers() {
+      if (engine !== 'leaflet' || !lMap || lMap.getZoom() < 17 || !showHouseNumbers) return;
+      const b = lMap.getBounds();
+      const points = await queryFreeAddressPoints(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), 350);
+      lHouseNumberLayer.clearLayers();
+      points.forEach(pt => {
+        const icon = L.divIcon({ className: '', html: `<div class="house-num-label">${escapeHtml(pt.houseNumber)}</div>`, iconSize: null });
+        L.marker([pt.lat, pt.lng], { icon, interactive: false }).addTo(lHouseNumberLayer);
+      });
+    }
+
+    function loadGoogleMaps(apiKey) {
+      if (window.google && window.google.maps) { initGoogleMap(); return; }
+      const existing = document.getElementById('gmaps-script');
+      if (existing) existing.remove();
+      const script = document.createElement('script');
+      script.id = 'gmaps-script';
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&callback=initGoogleMap`;
+      script.async = true;
+      script.onerror = () => { showToast('Switched to default satellite map'); initLeafletMap(); };
+      document.head.appendChild(script);
+    }
+
+    window.initGoogleMap = function () {
+      engine = 'google';
+      document.getElementById('leaflet-map').classList.add('hidden');
+      document.getElementById('google-map').classList.remove('hidden');
+
+      const startCenter = lMap ? { lat: lMap.getCenter().lat, lng: lMap.getCenter().lng } : { lat: 39.6125, lng: -86.3650 };
+      const startZoom = lMap ? Math.max(lMap.getZoom(), 18) : 19;
+
+      gMap = new google.maps.Map(document.getElementById('google-map'), {
+        center: startCenter, zoom: startZoom, mapTypeId: 'hybrid', tilt: 45, disableDefaultUI: true, gestureHandling: 'greedy'
+      });
+      gGeocoder = new google.maps.Geocoder();
+      gAutocompleteService = new google.maps.places.AutocompleteService();
+      gPlacesService = new google.maps.places.PlacesService(gMap);
+
+      gMap.addListener('click', async (e) => await handleMapClick(e.latLng.lat(), e.latLng.lng()));
+      gMap.addListener('zoom_changed', () => { document.getElementById('zoom-level-indicator').textContent = 'z' + gMap.getZoom(); });
+      document.getElementById('zoom-level-indicator').textContent = 'z' + gMap.getZoom();
+      syncAllMarkers();
+    };
+
+    async function reverseGeocode(lat, lng) {
+      if (engine === 'google' && gGeocoder) {
+        return new Promise((resolve) => {
+          gGeocoder.geocode({ location: { lat, lng } }, (results, status) => {
+            resolve(status === 'OK' && results && results[0] ? results[0].formatted_address : `${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+          });
+        });
+      }
+      const delta = 0.00025;
+      const nearby = await queryFreeAddressPoints(lat - delta, lng - delta, lat + delta, lng + delta, 10);
+      if (nearby.length) {
+        nearby.sort((a, b) => Math.hypot(a.lat - lat, a.lng - lng) - Math.hypot(b.lat - lat, b.lng - lng));
+        return nearby[0].fullAddress;
+      }
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+        const data = await res.json();
+        return data.display_name || `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      } catch {
+        return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      }
+    }
+
+    async function geocodeSingleAddress(addressText) {
+      if (engine === 'google' && gGeocoder) {
+        return new Promise((resolve) => {
+          gGeocoder.geocode({ address: addressText }, (results, status) => {
+            if (status === 'OK' && results && results[0]) {
+              resolve({ address: results[0].formatted_address, lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() });
+            } else resolve(null);
+          });
+        });
+      }
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(addressText)}`);
+        const data = await res.json();
+        return data && data[0] ? { address: data[0].display_name, lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) } : null;
+      } catch { return null; }
+    }
+
+    async function forwardSearch(query) {
+      if (engine === 'google' && gAutocompleteService) {
+        return new Promise((resolve) => {
+          gAutocompleteService.getPlacePredictions({ input: query }, (predictions, status) => {
+            if (status !== 'OK' || !predictions) return resolve([]);
+            resolve(predictions.slice(0, 6).map(p => ({ label: p.description, placeId: p.place_id })));
+          });
+        });
+      }
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(query)}`);
+        const data = await res.json();
+        return data.map(item => ({ label: item.display_name, lat: parseFloat(item.lat), lng: parseFloat(item.lon) }));
+      } catch { return []; }
+    }
+
+    async function handleMapClick(lat, lng) {
+      showToast('Resolving rooftop address...');
+      const address = await reverseGeocode(lat, lng);
+      const shortTitle = address.split(',')[0] || 'Pinned Door';
+      const newPin = {
+        id: 'pin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        title: shortTitle,
+        address,
+        householder: '',
+        followupDate: '',
+        tags: [],
+        lat,
+        lng,
+        icon: '🚪',
+        color: '#475569',
+        notes: []
+      };
+      pins.unshift(newPin);
+      savePins();
+      syncAllMarkers();
+      openDrawer(newPin.id);
+    }
+
+    function syncAllMarkers() {
+      Object.values(lMarkers).forEach(m => m.remove());
+      lMarkers = {};
+      Object.values(gMarkers).forEach(m => m.setMap(null));
+      gMarkers = {};
+
+      pins.forEach(pin => {
+        const isSelected = pin.id === selectedPinId;
+        if (engine === 'leaflet' && lMap) {
+          const icon = L.divIcon({
+            className: '',
+            html: `<div class="building-badge ${isSelected ? 'selected-ring' : ''}" style="width:36px;height:36px;background:${pin.color};">${pin.icon}</div>`,
+            iconSize: [36, 36], iconAnchor: [18, 18]
+          });
+          const marker = L.marker([pin.lat, pin.lng], { icon, draggable: true }).addTo(lMap);
+          marker.on('click', (e) => { L.DomEvent.stopPropagation(e); openDrawer(pin.id); });
+          marker.on('dragend', () => {
+            const pos = marker.getLatLng();
+            pin.lat = pos.lat; pin.lng = pos.lng;
+            savePins();
+            showToast('Updated rooftop position');
+          });
+          lMarkers[pin.id] = marker;
+        } else if (engine === 'google' && gMap) {
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">
+            <circle cx="20" cy="20" r="17" fill="${pin.color}" stroke="${isSelected ? '#38bdf8' : '#ffffff'}" stroke-width="${isSelected ? '3.5' : '2.5'}"/>
+            <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="18">${pin.icon}</text>
+          </svg>`;
+          const marker = new google.maps.Marker({
+            position: { lat: pin.lat, lng: pin.lng }, map: gMap, draggable: true, title: pin.title,
+            icon: { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg), scaledSize: new google.maps.Size(40, 40), anchor: new google.maps.Point(20, 20) }
+          });
+          marker.addListener('click', () => openDrawer(pin.id));
+          marker.addListener('dragend', (e) => { pin.lat = e.latLng.lat(); pin.lng = e.latLng.lng(); savePins(); showToast('Updated rooftop position'); });
+          gMarkers[pin.id] = marker;
+        }
+      });
+    }
+
+    function flyToLocation(lat, lng, zoom = 19) {
+      if (engine === 'leaflet' && lMap) lMap.flyTo([lat, lng], zoom, { duration: 0.7 });
+      else if (engine === 'google' && gMap) { gMap.panTo({ lat, lng }); gMap.setZoom(zoom); }
+    }
+
+    // =========================================================================
+    // AREA SELECTION DRAG BOX
+    // =========================================================================
+    function startAreaSelection() {
+      const overlay = document.getElementById('selection-overlay');
+      const box = document.getElementById('selection-box');
+      const cancelBtn = document.getElementById('cancel-select-area');
+
+      overlay.classList.remove('hidden');
+      box.classList.add('hidden');
+      if (lMap && lMap.dragging) lMap.dragging.disable();
+
+      let startX = 0, startY = 0, dragging = false;
+
+      const cleanup = () => {
+        dragging = false;
+        overlay.classList.add('hidden');
+        box.classList.add('hidden');
+        if (lMap && lMap.dragging) lMap.dragging.enable();
+        overlay.onpointerdown = null;
+        window.onpointermove = null;
+        window.onpointerup = null;
+      };
+
+      cancelBtn.onclick = (e) => { e.stopPropagation(); cleanup(); };
+
+      overlay.onpointerdown = (e) => {
+        if (e.target === cancelBtn || cancelBtn.contains(e.target)) return;
+        e.preventDefault();
+        dragging = true;
+        startX = e.clientX; startY = e.clientY;
+        box.style.left = startX + 'px'; box.style.top = startY + 'px';
+        box.style.width = '0px'; box.style.height = '0px';
+        box.classList.remove('hidden');
+      };
+
+      window.onpointermove = (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        box.style.left = Math.min(startX, e.clientX) + 'px';
+        box.style.top = Math.min(startY, e.clientY) + 'px';
+        box.style.width = Math.abs(e.clientX - startX) + 'px';
+        box.style.height = Math.abs(e.clientY - startY) + 'px';
+      };
+
+      window.onpointerup = async (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        const left = Math.min(startX, e.clientX), right = Math.max(startX, e.clientX);
+        const top = Math.min(startY, e.clientY), bottom = Math.max(startY, e.clientY);
+        cleanup();
+        if ((right - left) < 12 || (bottom - top) < 12) return showToast('Drag a box over buildings to select them');
+        const sw = screenToLatLng(left, bottom);
+        const ne = screenToLatLng(right, top);
+        await openBulkSelectionModal(sw, ne);
+      };
+    }
+
+    function screenToLatLng(x, y) {
+      if (engine === 'leaflet' && lMap) {
+        const rect = lMap.getContainer().getBoundingClientRect();
+        const pt = lMap.containerPointToLatLng([x - rect.left, y - rect.top]);
+        return { lat: pt.lat, lng: pt.lng };
+      } else if (engine === 'google' && gMap) {
+        const bounds = gMap.getBounds(), ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
+        const rect = document.getElementById('google-map').getBoundingClientRect();
+        return {
+          lat: ne.lat() - ((y - rect.top) / rect.height) * (ne.lat() - sw.lat()),
+          lng: sw.lng() + ((x - rect.left) / rect.width) * (ne.lng() - sw.lng())
+        };
+      }
+      return { lat: 0, lng: 0 };
+    }
+
+    async function openBulkSelectionModal(sw, ne) {
+      const modal = document.getElementById('bulk-modal');
+      const listEl = document.getElementById('bulk-address-list');
+      const subEl = document.getElementById('bulk-subtitle');
+      modal.classList.remove('hidden');
+      listEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">Querying rooftop addresses inside selected rectangle...</div>`;
+
+      renderPresetPicker('bulk-icon-grid', 'bulk-color-grid', () => bulkSelectedIcon, (ic, col) => { bulkSelectedIcon = ic; if (col) bulkSelectedColor = col; }, () => bulkSelectedColor, (col) => bulkSelectedColor = col);
+
+      bulkCandidates = [];
+      pins.forEach(p => {
+        if (p.lat >= sw.lat && p.lat <= ne.lat && p.lng >= sw.lng && p.lng <= ne.lng) {
+          bulkCandidates.push({ existingPinId: p.id, title: p.title, address: p.address, lat: p.lat, lng: p.lng, source: 'Existing Pin', checked: true });
+        }
+      });
+
+      const gisPoints = await queryFreeAddressPoints(sw.lat, sw.lng, ne.lat, ne.lng, 150);
+      gisPoints.forEach(pt => {
+        const dup = bulkCandidates.some(c => Math.hypot(c.lat - pt.lat, c.lng - pt.lng) < 0.00007);
+        if (!dup) {
+          bulkCandidates.push({ existingPinId: null, title: pt.shortTitle, address: pt.fullAddress, lat: pt.lat, lng: pt.lng, source: pt.source, checked: true });
+        }
+      });
+
+      subEl.textContent = `Found ${bulkCandidates.length} building address(es) in selection`;
+      renderBulkList();
+    }
+
+    function renderBulkList() {
+      const listEl = document.getElementById('bulk-address-list');
+      if (!bulkCandidates.length) {
+        listEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">No mapped building addresses found in this box.</div>`;
+        document.getElementById('bulk-selected-count').textContent = '0 buildings selected';
+        return;
+      }
+      listEl.innerHTML = bulkCandidates.map((c, idx) => `
+        <label class="flex items-center gap-2.5 p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer border border-white/5">
+          <input type="checkbox" data-idx="${idx}" class="bulk-item-check rounded accent-sky-500" ${c.checked ? 'checked' : ''} />
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-semibold text-white truncate">${escapeHtml(c.title)}</span>
+              <span class="text-[10px] px-1.5 rounded ${c.existingPinId ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}">${escapeHtml(c.source)}</span>
+            </div>
+            <p class="text-[11px] text-slate-400 truncate">${escapeHtml(c.address)}</p>
+          </div>
+        </label>
+      `).join('');
+
+      const updateCount = () => {
+        const count = bulkCandidates.filter(c => c.checked).length;
+        document.getElementById('bulk-selected-count').textContent = `${count} building(s) selected`;
+      };
+      updateCount();
+      listEl.querySelectorAll('.bulk-item-check').forEach(cb => {
+        cb.onchange = () => { bulkCandidates[parseInt(cb.dataset.idx, 10)].checked = cb.checked; updateCount(); };
+      });
+    }
+
+    function applyBulkSelection() {
+      const sharedNote = document.getElementById('bulk-shared-note').value.trim();
+      const sharedTag = document.getElementById('bulk-shared-tag').value.trim();
+      const timestamp = new Date().toLocaleString();
+      let updatedCount = 0;
+
+      bulkCandidates.forEach(c => {
+        if (!c.checked) return;
+        updatedCount++;
+        if (c.existingPinId) {
+          const pin = pins.find(p => p.id === c.existingPinId);
+          if (pin) {
+            pin.icon = bulkSelectedIcon;
+            pin.color = bulkSelectedColor;
+            if (!Array.isArray(pin.tags)) pin.tags = [];
+            if (sharedTag && !pin.tags.includes(sharedTag)) pin.tags.push(sharedTag);
+            if (sharedNote) pin.notes.unshift({ id: 'n_' + Date.now() + Math.random(), text: sharedNote, time: timestamp });
+          }
+        } else {
+          pins.unshift({
+            id: 'pin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            title: c.title, address: c.address, householder: '', followupDate: '',
+            tags: sharedTag ? [sharedTag] : [],
+            lat: c.lat, lng: c.lng, icon: bulkSelectedIcon, color: bulkSelectedColor,
+            notes: sharedNote ? [{ id: 'n_' + Date.now() + Math.random(), text: sharedNote, time: timestamp }] : []
+          });
+        }
+      });
+
+      document.getElementById('bulk-shared-note').value = '';
+      document.getElementById('bulk-shared-tag').value = '';
+      document.getElementById('bulk-modal').classList.add('hidden');
+      savePins();
+      syncAllMarkers();
+      if (selectedPinId) openDrawer(selectedPinId);
+      showToast(`Applied ${bulkSelectedIcon} to ${updatedCount} building(s)`);
+    }
+
+    function openPasteModal() {
+      document.getElementById('paste-modal').classList.remove('hidden');
+      document.getElementById('paste-progress').classList.add('hidden');
+      renderPresetPicker('paste-icon-grid', 'paste-color-grid', () => pasteSelectedIcon, (ic, col) => { pasteSelectedIcon = ic; if (col) pasteSelectedColor = col; }, () => pasteSelectedColor, (col) => pasteSelectedColor = col);
+    }
+
+    async function runBatchPasteGeocode() {
+      const lines = document.getElementById('paste-addresses-textarea').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 30);
+      if (!lines.length) return showToast('Paste at least one address first');
+      const sharedNote = document.getElementById('paste-shared-note').value.trim();
+      const progressEl = document.getElementById('paste-progress');
+      const runBtn = document.getElementById('run-paste-btn');
+      progressEl.classList.remove('hidden');
+      runBtn.disabled = true;
+
+      let pinnedCount = 0, lastCoords = null;
+      const timestamp = new Date().toLocaleString();
+
+      for (let i = 0; i < lines.length; i++) {
+        progressEl.textContent = `Geocoding ${i + 1} of ${lines.length}: ${lines[i]}...`;
+        const geo = await geocodeSingleAddress(lines[i]);
+        if (geo) {
+          pinnedCount++;
+          lastCoords = { lat: geo.lat, lng: geo.lng };
+          pins.unshift({
+            id: 'pin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            title: lines[i].split(',')[0] || geo.address.split(',')[0],
+            address: geo.address, householder: '', followupDate: '', tags: [],
+            lat: geo.lat, lng: geo.lng, icon: pasteSelectedIcon, color: pasteSelectedColor,
+            notes: sharedNote ? [{ id: 'n_' + Date.now() + Math.random(), text: sharedNote, time: timestamp }] : []
+          });
+        }
+        if (engine === 'leaflet' && i < lines.length - 1) await sleep(1050);
+      }
+
+      runBtn.disabled = false;
+      document.getElementById('paste-addresses-textarea').value = '';
+      document.getElementById('paste-shared-note').value = '';
+      document.getElementById('paste-modal').classList.add('hidden');
+      savePins();
+      syncAllMarkers();
+      if (lastCoords) flyToLocation(lastCoords.lat, lastCoords.lng, 18);
+      showToast(`Pinned ${pinnedCount} of ${lines.length} address(es)`);
+    }
+
+    function renderPresetPicker(iconGridId, colorGridId, getIcon, setIconAndColor, getColor, setColor) {
+      const iconGrid = document.getElementById(iconGridId);
+      iconGrid.innerHTML = STATUS_PRESETS.map(p => `
+        <button type="button" data-icon="${p.icon}" data-color="${p.color}" class="ic-btn p-1.5 rounded-lg border text-center flex flex-col items-center gap-0.5 ${p.icon === getIcon() ? 'border-sky-400 bg-sky-500/25' : 'border-white/10 hover:bg-white/10'}">
+          <span class="text-base leading-none">${p.icon}</span>
+          <span class="text-[9px] text-slate-300 truncate w-full">${p.label}</span>
+        </button>
+      `).join('');
+      iconGrid.querySelectorAll('.ic-btn').forEach(btn => {
+        btn.onclick = () => {
+          setIconAndColor(btn.dataset.icon, btn.dataset.color);
+          renderPresetPicker(iconGridId, colorGridId, getIcon, setIconAndColor, getColor, setColor);
+        };
+      });
+
+      const colorGrid = document.getElementById(colorGridId);
+      colorGrid.innerHTML = COLORS.map(col => `
+        <button type="button" data-color="${col}" style="background:${col}" class="col-btn w-6 h-6 rounded-full border-2 ${col === getColor() ? 'border-white scale-110' : 'border-transparent'}"></button>
+      `).join('');
+      colorGrid.querySelectorAll('.col-btn').forEach(btn => {
+        btn.onclick = () => {
+          setColor(btn.dataset.color);
+          renderPresetPicker(iconGridId, colorGridId, getIcon, setIconAndColor, getColor, setColor);
+        };
+      });
+    }
+
+    function renderSidebar() {
+      document.getElementById('pin-count').textContent = pins.length;
+
+      const nhCount = pins.filter(p => p.icon === '🚪').length;
+      const rvCount = pins.filter(p => p.icon === '🔄').length;
+      const bsCount = pins.filter(p => p.icon === '📖').length;
+      const dncCount = pins.filter(p => p.icon === '⛔').length;
+      document.getElementById('sidebar-stats-strip').innerHTML = `
+        <div class="p-1 rounded bg-white/5"><div class="font-bold text-slate-200">${nhCount}</div><div class="text-slate-400">🚪 NH</div></div>
+        <div class="p-1 rounded bg-white/5"><div class="font-bold text-sky-300">${rvCount}</div><div class="text-slate-400">🔄 RV</div></div>
+        <div class="p-1 rounded bg-white/5"><div class="font-bold text-emerald-300">${bsCount}</div><div class="text-slate-400">📖 Study</div></div>
+        <div class="p-1 rounded bg-white/5"><div class="font-bold text-rose-300">${dncCount}</div><div class="text-slate-400">⛔ DNC</div></div>
+      `;
+
+      const filterText = document.getElementById('sidebar-filter-text').value.toLowerCase().trim();
+      const filterRow = document.getElementById('sidebar-icon-filters');
+      filterRow.innerHTML = ['ALL', ...ICONS].map(ic => `
+        <button data-filter="${ic}" class="px-2 py-0.5 rounded-full text-xs shrink-0 border ${activeIconFilter === ic ? 'bg-sky-500/30 border-sky-400 text-white font-semibold' : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/15'}">
+          ${ic === 'ALL' ? 'All' : ic}
+        </button>
+      `).join('');
+      filterRow.querySelectorAll('button').forEach(btn => {
+        btn.onclick = () => { activeIconFilter = btn.dataset.filter; renderSidebar(); };
+      });
+
+      const filtered = pins.filter(p => {
+        if (activeIconFilter !== 'ALL' && p.icon !== activeIconFilter) return false;
+        if (!filterText) return true;
+        const inNotes = p.notes.some(n => n.text.toLowerCase().includes(filterText));
+        const inTags = (p.tags || []).some(t => t.toLowerCase().includes(filterText));
+        return p.title.toLowerCase().includes(filterText) || p.address.toLowerCase().includes(filterText) || (p.householder || '').toLowerCase().includes(filterText) || inNotes || inTags;
+      });
+
+      const listEl = document.getElementById('saved-list');
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="text-center py-10 px-4 text-xs text-slate-400">No doors saved yet. Tap any building roof on the map, use <strong>Select Area</strong>, or click <strong>Load Pre-Tagged</strong> above.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(p => `
+        <div data-id="${p.id}" class="saved-item p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-2.5 ${p.id === selectedPinId ? 'bg-sky-500/20 border-sky-400/50' : 'bg-white/5 hover:bg-white/10 border-white/5'}">
+          <div class="w-8 h-8 rounded-full flex items-center justify-center text-base shrink-0 border border-white/40" style="background:${p.color}">${p.icon}</div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-semibold text-xs text-white truncate">${escapeHtml(p.title)}</span>
+              ${p.householder ? `<span class="text-[10px] px-1.5 rounded bg-sky-500/20 text-sky-300 truncate max-w-[95px]">${escapeHtml(p.householder)}</span>` : ''}
+            </div>
+            <div class="text-[11px] text-slate-400 truncate">${escapeHtml(p.address)}</div>
+            ${(p.tags && p.tags.length) ? `<div class="flex flex-wrap gap-1 mt-1">${p.tags.slice(0, 3).map(t => `<span class="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/25 text-indigo-200">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+            <div class="text-[10px] text-slate-400 mt-0.5 flex items-center justify-between">
+              <span>${p.notes.length} visit(s)</span>
+              ${p.followupDate ? `<span class="text-amber-300">Next: ${escapeHtml(p.followupDate)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      listEl.querySelectorAll('.saved-item').forEach(item => {
+        item.onclick = () => {
+          const pin = pins.find(x => x.id === item.dataset.id);
+          if (pin) { if (window.innerWidth < 768) document.getElementById('left-sidebar').dataset.closed = 'true'; flyToLocation(pin.lat, pin.lng, 19); openDrawer(pin.id); }
+        };
+      });
+    }
+
+    function openDrawer(pinId) {
+      const pin = pins.find(p => p.id === pinId);
+      if (!pin) return;
+      if (!Array.isArray(pin.tags)) pin.tags = [];
+      selectedPinId = pinId;
+      syncAllMarkers();
+      renderSidebar();
+
+      const drawer = document.getElementById('right-drawer');
+      drawer.classList.remove('hidden');
+
+      const titleInput = document.getElementById('detail-title');
+      titleInput.value = pin.title;
+      titleInput.oninput = () => { pin.title = titleInput.value; savePins(); };
+
+      const hhInput = document.getElementById('detail-householder');
+      hhInput.value = pin.householder || '';
+      hhInput.oninput = () => { pin.householder = hhInput.value; savePins(); };
+
+      const fuInput = document.getElementById('detail-followup');
+      fuInput.value = pin.followupDate || '';
+      fuInput.onchange = () => { pin.followupDate = fuInput.value; savePins(); };
+
+      document.getElementById('detail-address').textContent = pin.address;
+
+      // Render structured tags
+      const tagsContainer = document.getElementById('detail-tags-list');
+      tagsContainer.innerHTML = pin.tags.length
+        ? pin.tags.map(t => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/25 text-indigo-200 border border-indigo-400/30 text-[10px]">${escapeHtml(t)} <button type="button" data-del-tag="${escapeHtml(t)}" class="hover:text-white font-bold">×</button></span>`).join('')
+        : `<span class="text-[10px] text-slate-500">No tags yet</span>`;
+      tagsContainer.querySelectorAll('[data-del-tag]').forEach(btn => {
+        btn.onclick = () => {
+          pin.tags = pin.tags.filter(x => x !== btn.dataset.delTag);
+          savePins();
+          openDrawer(pin.id);
+        };
+      });
+
+      renderPresetPicker(
+        'detail-icon-grid', 'detail-color-grid',
+        () => pin.icon,
+        (ic, col) => { pin.icon = ic; if (col) pin.color = col; savePins(); syncAllMarkers(); openDrawer(pin.id); },
+        () => pin.color,
+        (col) => { pin.color = col; savePins(); syncAllMarkers(); openDrawer(pin.id); }
+      );
+
+      const notesList = document.getElementById('detail-notes-list');
+      if (!pin.notes.length) {
+        notesList.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">No visit history logged yet. Tap a Quick Tag or write a note below.</div>`;
+      } else {
+        notesList.innerHTML = pin.notes.map(n => `
+          <div class="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-1">
+            <div class="flex items-center justify-between text-[10px] text-slate-400">
+              <span>${escapeHtml(n.time)}</span>
+              <button data-note-id="${n.id}" class="del-note-btn text-rose-400 hover:text-rose-300">Delete</button>
+            </div>
+            <p class="text-xs text-slate-100 whitespace-pre-wrap break-words">${escapeHtml(n.text)}</p>
+          </div>
+        `).join('');
+        notesList.querySelectorAll('.del-note-btn').forEach(btn => {
+          btn.onclick = () => { pin.notes = pin.notes.filter(x => x.id !== btn.dataset.noteId); savePins(); openDrawer(pin.id); };
+        });
+      }
+    }
+
+    function openReportModal() {
+      document.getElementById('report-modal').classList.remove('hidden');
+      document.getElementById('service-hours-total').textContent = serviceHours.toFixed(1) + ' hrs';
+      const breakdownEl = document.getElementById('report-breakdown');
+      breakdownEl.innerHTML = STATUS_PRESETS.map(p => {
+        const count = pins.filter(x => x.icon === p.icon).length;
+        return `<div class="p-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
+          <span>${p.icon} ${p.label}</span>
+          <span class="font-bold text-white">${count}</span>
+        </div>`;
+      }).join('');
+    }
+
+    function initUIControls() {
+      document.getElementById('toggle-sidebar-btn').onclick = () => { const sidebar = document.getElementById('left-sidebar'); sidebar.dataset.closed = sidebar.getBoundingClientRect().right > 0 ? 'true' : 'false'; };
+      document.getElementById('sidebar-filter-text').oninput = renderSidebar;
+
+      document.getElementById('close-drawer-btn').onclick = () => {
+        selectedPinId = null;
+        document.getElementById('right-drawer').classList.add('hidden');
+        syncAllMarkers();
+        renderSidebar();
+      };
+
+      document.getElementById('btn-add-custom-tag').onclick = () => {
+        const pin = pins.find(p => p.id === selectedPinId);
+        const inp = document.getElementById('custom-tag-input');
+        const val = inp.value.trim();
+        if (!pin || !val) return;
+        if (!Array.isArray(pin.tags)) pin.tags = [];
+        if (!pin.tags.includes(val)) pin.tags.push(val);
+        inp.value = '';
+        savePins();
+        openDrawer(pin.id);
+      };
+
+      document.querySelectorAll('.qtag-btn').forEach(btn => {
+        btn.onclick = () => {
+          const pin = pins.find(p => p.id === selectedPinId);
+          const tag = btn.dataset.qtag;
+          if (pin) {
+            if (!Array.isArray(pin.tags)) pin.tags = [];
+            if (!pin.tags.includes(tag)) pin.tags.push(tag);
+            savePins();
+            openDrawer(pin.id);
+          }
+          const inp = document.getElementById('new-note-input');
+          inp.value = inp.value ? `${inp.value} • ${tag}` : tag;
+        };
+      });
+
+      document.getElementById('add-note-btn').onclick = () => {
+        const pin = pins.find(p => p.id === selectedPinId);
+        const input = document.getElementById('new-note-input');
+        const text = input.value.trim();
+        if (!pin || !text) return;
+        pin.notes.unshift({ id: 'n_' + Date.now(), text, time: new Date().toLocaleString() });
+        input.value = '';
+        savePins();
+        openDrawer(pin.id);
+      };
+
+      document.getElementById('delete-pin-btn').onclick = () => {
+        if (!selectedPinId) return;
+        pins = pins.filter(p => p.id !== selectedPinId);
+        selectedPinId = null;
+        document.getElementById('right-drawer').classList.add('hidden');
+        savePins();
+        syncAllMarkers();
+        showToast('Door pin deleted');
+      };
+
+      document.getElementById('btn-zoom-in').onclick = () => {
+        if (engine === 'leaflet' && lMap) lMap.zoomIn();
+        else if (engine === 'google' && gMap) gMap.setZoom(gMap.getZoom() + 1);
+      };
+      document.getElementById('btn-zoom-out').onclick = () => {
+        if (engine === 'leaflet' && lMap) lMap.zoomOut();
+        else if (engine === 'google' && gMap) gMap.setZoom(gMap.getZoom() - 1);
+      };
+
+      document.getElementById('btn-locate').onclick = () => {
+        if (!navigator.geolocation) return showToast('Geolocation not supported');
+        showToast('Locating your position...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => flyToLocation(pos.coords.latitude, pos.coords.longitude, 19),
+          () => showToast('Unable to retrieve location')
+        );
+      };
+
+      document.getElementById('btn-toggle-labels').onclick = (e) => {
+        showLabels = !showLabels;
+        if (lMap && lStreetLabelLayer) showLabels ? lStreetLabelLayer.addTo(lMap) : lStreetLabelLayer.remove();
+        e.target.textContent = `Streets: ${showLabels ? 'ON' : 'OFF'}`;
+      };
+
+      document.getElementById('btn-toggle-numbers').onclick = (e) => {
+        showHouseNumbers = !showHouseNumbers;
+        e.target.textContent = `# Num: ${showHouseNumbers ? 'ON' : 'OFF'}`;
+        scheduleHouseNumbersFetch();
+      };
+
+      document.getElementById('btn-select-area').onclick = startAreaSelection;
+      document.getElementById('close-bulk-modal').onclick = () => document.getElementById('bulk-modal').classList.add('hidden');
+      document.getElementById('cancel-bulk-btn').onclick = () => document.getElementById('bulk-modal').classList.add('hidden');
+      document.getElementById('bulk-check-all').onclick = () => { bulkCandidates.forEach(c => c.checked = true); renderBulkList(); };
+      document.getElementById('bulk-uncheck-all').onclick = () => { bulkCandidates.forEach(c => c.checked = false); renderBulkList(); };
+      document.getElementById('apply-bulk-btn').onclick = applyBulkSelection;
+
+      document.getElementById('btn-paste-list').onclick = openPasteModal;
+      document.getElementById('close-paste-btn').onclick = () => document.getElementById('paste-modal').classList.add('hidden');
+      document.getElementById('cancel-paste-btn').onclick = () => document.getElementById('paste-modal').classList.add('hidden');
+      document.getElementById('run-paste-btn').onclick = runBatchPasteGeocode;
+
+      document.getElementById('btn-summary-report').onclick = openReportModal;
+      document.getElementById('close-report-btn').onclick = () => document.getElementById('report-modal').classList.add('hidden');
+      document.getElementById('btn-log-hours').onclick = () => {
+        const val = parseFloat(document.getElementById('add-hours-input').value);
+        if (!isNaN(val) && val > 0) {
+          serviceHours += val;
+          localStorage.setItem(STORAGE_HOURS_KEY, String(serviceHours));
+          document.getElementById('add-hours-input').value = '';
+          openReportModal();
+        }
+      };
+      document.getElementById('btn-reset-hours').onclick = () => {
+        serviceHours = 0;
+        localStorage.setItem(STORAGE_HOURS_KEY, '0');
+        openReportModal();
+      };
+
+      document.getElementById('btn-settings').onclick = () => {
+        document.getElementById('gmaps-key-input').value = gmapsApiKey;
+        document.getElementById('settings-modal').classList.remove('hidden');
+      };
+      document.getElementById('close-settings-btn').onclick = () => document.getElementById('settings-modal').classList.add('hidden');
+      document.getElementById('save-gmaps-key-btn').onclick = () => {
+        const key = document.getElementById('gmaps-key-input').value.trim();
+        gmapsApiKey = key;
+        localStorage.setItem(STORAGE_GMAPS_KEY, key);
+        document.getElementById('settings-modal').classList.add('hidden');
+        if (key) loadGoogleMaps(key);
+        else initLeafletMap();
+      };
+      document.getElementById('clear-gmaps-key-btn').onclick = () => {
+        gmapsApiKey = '';
+        localStorage.removeItem(STORAGE_GMAPS_KEY);
+        document.getElementById('gmaps-key-input').value = '';
+        document.getElementById('settings-modal').classList.add('hidden');
+        initLeafletMap();
+      };
+
+      const searchInput = document.getElementById('search-input');
+      const resultsBox = document.getElementById('search-results');
+      const clearSearchBtn = document.getElementById('clear-search-btn');
+      let searchTimer = null;
+
+      searchInput.oninput = () => {
+        const q = searchInput.value.trim();
+        clearSearchBtn.classList.toggle('hidden', !q);
+        clearTimeout(searchTimer);
+        if (!q) { resultsBox.classList.add('hidden'); return; }
+        searchTimer = setTimeout(async () => {
+          const items = await forwardSearch(q);
+          resultsBox.innerHTML = items.length ? items.map((it, idx) => `
+            <button data-idx="${idx}" class="w-full text-left px-3.5 py-2.5 text-xs hover:bg-white/10 transition block truncate">${escapeHtml(it.label)}</button>
+          `).join('') : `<div class="p-3 text-xs text-slate-400">No addresses found</div>`;
+          resultsBox.querySelectorAll('button').forEach(btn => {
+            btn.onclick = () => {
+              const chosen = items[parseInt(btn.dataset.idx, 10)];
+              resultsBox.classList.add('hidden');
+              searchInput.value = chosen.label;
+              if (chosen.placeId && gPlacesService) {
+                gPlacesService.getDetails({ placeId: chosen.placeId }, (place, status) => {
+                  if (status === 'OK' && place.geometry) {
+                    const lat = place.geometry.location.lat(), lng = place.geometry.location.lng();
+                    flyToLocation(lat, lng, 19); handleMapClick(lat, lng);
+                  }
+                });
+              } else if (chosen.lat && chosen.lng) {
+                flyToLocation(chosen.lat, chosen.lng, 19); handleMapClick(chosen.lat, chosen.lng);
+              }
+            };
+          });
+          resultsBox.classList.remove('hidden');
+        }, 350);
+      };
+
+      clearSearchBtn.onclick = () => { searchInput.value = ''; clearSearchBtn.classList.add('hidden'); resultsBox.classList.add('hidden'); };
+
+      // Fresh No-Data Reset
+      document.getElementById('btn-reset-blank').onclick = () => {
+        if (!confirm('Clear all saved householders, tags, notes, and service hours for a fresh blank start?')) return;
+        pins = [];
+        serviceHours = 0;
+        selectedPinId = null;
+        document.getElementById('right-drawer').classList.add('hidden');
+        localStorage.setItem(STORAGE_PINS_KEY, '[]');
+        localStorage.setItem(STORAGE_HOURS_KEY, '0');
+        localStorage.setItem(STORAGE_INIT_KEY, 'true');
+        savePins();
+        syncAllMarkers();
+        showToast('Fresh reset complete — all data cleared');
+      };
+
+      // Restore Pre-Tagged Householders
+      document.getElementById('btn-restore-pretagged').onclick = () => {
+        pins = JSON.parse(JSON.stringify(PRETAGGED_HOUSEHOLDERS));
+        localStorage.setItem(STORAGE_INIT_KEY, 'true');
+        savePins();
+        syncAllMarkers();
+        showToast('Loaded ' + pins.length + ' pre-tagged householders');
+      };
+
+      // Export JSON (Uses native AndroidBridge on APK so Downloads/Share works cleanly, or standard browser download on desktop)
+      document.getElementById('btn-export').onclick = () => {
+        const filename = `mapnotes-territory-${new Date().toISOString().slice(0, 10)}.json`;
+        const jsonStr = JSON.stringify({ version: 2, exportedAt: new Date().toISOString(), pins, serviceHours }, null, 2);
+        if (window.MapNotesIOS && typeof window.MapNotesIOS.saveExportFile === 'function') {
+          window.MapNotesIOS.saveExportFile(filename, jsonStr);
+          return;
+        }
+        if (window.AndroidBridge && typeof window.AndroidBridge.saveExportFile === 'function') {
+          window.AndroidBridge.saveExportFile(filename, jsonStr);
+          return;
+        }
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Exported ' + pins.length + ' householder(s)');
+      };
+
+      document.getElementById('input-import').onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const imported = JSON.parse(reader.result);
+            if (Array.isArray(imported)) pins = imported;
+            else if (imported && Array.isArray(imported.pins)) {
+              pins = imported.pins;
+              if (typeof imported.serviceHours === 'number') {
+                serviceHours = imported.serviceHours;
+                localStorage.setItem(STORAGE_HOURS_KEY, String(serviceHours));
+              }
+            } else throw new Error('Invalid');
+            pins.forEach(p => { if (!Array.isArray(p.tags)) p.tags = []; });
+            localStorage.setItem(STORAGE_INIT_KEY, 'true');
+            savePins();
+            syncAllMarkers();
+            showToast(`Imported ${pins.length} householder(s) & tags`);
+          } catch { showToast('Invalid JSON backup file'); }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+    }
+  </script>
+<script>
+const toolbar=document.getElementById('main-toolbar');
+function updatePanelBounds(){document.documentElement.style.setProperty('--toolbar-bottom', `${Math.ceil(toolbar.getBoundingClientRect().bottom+8)}px`);}
+new ResizeObserver(updatePanelBounds).observe(toolbar);
+window.addEventListener('resize',updatePanelBounds);
+updatePanelBounds();
+</script><script>
+(() => {
+ const bar = document.getElementById('main-toolbar');
+ const sizeToolbar = () => document.documentElement.style.setProperty('--toolbar-height', bar.getBoundingClientRect().height + 'px');
+ new ResizeObserver(sizeToolbar).observe(bar);
+ const refresh = () => {
+  const viewport = window.visualViewport;
+  const top = viewport ? viewport.offsetTop : 0;
+  const height = viewport ? viewport.height : window.innerHeight;
+  const inset = Math.max(0, window.innerHeight - height - top);
+  const root = document.documentElement;
+  root.style.setProperty('--visual-top', top + 'px');
+  root.style.setProperty('--keyboard-inset', inset + 'px');
+  root.classList.toggle('keyboard-open', inset > 80 || height < 500);
+  sizeToolbar();
+  requestAnimationFrame(() => { if (typeof updatePanelBounds === 'function') updatePanelBounds(); });
+ };
+ window.addEventListener('resize', refresh);
+ window.visualViewport?.addEventListener('resize', refresh);
+ window.visualViewport?.addEventListener('scroll', refresh);
+ refresh();
+})();
+</script><script>
+window.addEventListener('DOMContentLoaded', () => {
+ document.getElementById('btn-restore-pretagged').onclick = () => document.getElementById('input-import').click();
+ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./service-worker.js').catch(console.error);
+});
+</script></body>
+</html>
