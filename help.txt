@@ -110,4 +110,8 @@ Map settings: the gear button opens Map Engine Settings. Leave the optional Goog
 
 PRIVATE DO NOT CALL LISTS
 
-Import accepts a private MapNotes Do Not Call address JSON list. Entries match local saved or newly entered addresses by numbered street address plus city or ZIP. No bulk geocoding is performed. Entries without coordinates do not create markers by themselves. Imported protected entries survive ordinary deletion, clearing, resets, restores, and backup import; exports include the list. This is a local safeguard, not owner-only security. Clearing site data or uninstalling can remove it. Do not publish the private list or backups.
+Import accepts a private MapNotes Do Not Call address JSON list. Entries match local saved or newly entered addresses by numbered street address plus city or ZIP. Saved coordinates create new protected pins immediately, including offline. New addresses without coordinates can be looked up once through the U.S. Census geocoder after your approval. Only address fields are sent. Unmatched or ambiguous locations are not guessed. Imported protected entries survive ordinary deletion, clearing, resets, restores, and backup import; exports include the list. This is a local safeguard, not owner-only security. Clearing site data or uninstalling can remove it. Do not publish the private list or backups.
+
+ONE TIME LOCATION LOOKUP AND REFRESH
+
+Results, including unsuccessful attempts, are saved on this device and included in Export. Reopening or reimporting the same addresses does not repeat the lookup. Create DNC Pins uses saved results and looks up only new, unattempted addresses after approval. Refresh Locations explicitly rechecks addresses online and can move pins; notes and tags are kept. Stop pauses further lookups and retains completed results. The directory shows how many addresses are on the map and how many need review.

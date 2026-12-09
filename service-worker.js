@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'mapnotes-shell-cd374ef2084b';
+const CACHE = 'mapnotes-shell-2eeef3d1240c';
 const SHELL = ["index.html", "help.html", "help.txt", "favicon.png", "manifest.webmanifest", "vendor/tailwind.css", "vendor/leaflet/leaflet.js", "vendor/leaflet/leaflet.css", "icons/icon-192.png", "icons/icon-512.png", "vendor/leaflet/images/layers-2x.png", "vendor/leaflet/images/layers.png", "vendor/leaflet/images/marker-icon-2x.png", "vendor/leaflet/images/marker-icon.png", "vendor/leaflet/images/marker-shadow.png"];
 const shellURLs = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 const indexURL = new URL('index.html', self.registration.scope).href;
