@@ -223,7 +223,7 @@
           <div class="flex items-center gap-1">
             <button id="btn-export" title="Export JSON Backup" class="px-2 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white text-[11px] font-semibold">Export</button>
             <label title="Import JSON Backup" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium cursor-pointer">
-              Import<input id="input-import" type="file" accept=".json" class="hidden" />
+              Import<input id="input-import" type="file" accept=".json,application/json" class="hidden" />
             </label>
           </div>
         </div>
@@ -816,7 +816,7 @@
         if (!entry || typeof entry.address !== 'string') return false;
         if (!streetKeys.includes(normalizeDncAddress(entry.address))) return false;
         const city = normalizeDncAddress(entry.city);
-        const zip = String(entry.zip || '').match(/^\d{5}/)?.[0];
+        const zip = (String(entry.zip || '').match(/^\d{5}/) || [])[0];
         // Avoid a match on a common street name in another city.
         return (city && (' '+full+' ').includes(' '+city+' ')) || (zip && (' '+full+' ').includes(' '+zip+' '));
       });
@@ -901,13 +901,13 @@
         const clean = () => {clearTimeout(timer);script.remove();delete window[callback];};
         const timer = setTimeout(()=>{clean();reject(new Error('Address lookup timed out'));},20000);
         window[callback] = response => {
-          clean();const matches=response?.result?.addressMatches || [];
+          clean();const matches=(response && response.result && response.result.addressMatches) || [];
           if (matches.length!==1) { resolve(null); return; }
-          const match=matches[0],lat=Number(match.coordinates?.y),lng=Number(match.coordinates?.x);
+          const match=matches[0],lat=Number((match.coordinates || {}).y),lng=Number((match.coordinates || {}).x);
           const expected=normalizeDncAddress(entry.address).replace(/\b(?:APT|UNIT|SUITE|STE|LOT|TRLR|TRAILER)\b.*$/,'').trim();
           const actual=normalizeDncAddress(String(match.matchedAddress || '').split(',')[0]);
-          const zip=String(entry.zip || '').match(/^\d{5}/)?.[0];
-          const matchedZip=String(match.addressComponents?.zip || '').slice(0,5);
+          const zip=(String(entry.zip || '').match(/^\d{5}/) || [])[0];
+          const matchedZip=String((match.addressComponents || {}).zip || '').slice(0,5);
           if (!validDncCoordinates({lat,lng}) || expected!==actual || (zip && matchedZip && zip!==matchedZip)) {resolve(null);return;}
           resolve({lat,lng,matchedAddress:match.matchedAddress});
         };
@@ -923,7 +923,7 @@
       if (!privateDncAddresses.length) {showToast('Import a private Do Not Call address list first.');return;}
       const created = materializeKnownDncPins();savePins();syncAllMarkers();
       const entries=privateDncAddresses.filter(entry=>refresh || (!validDncCoordinates(entry)&&!entry.lookedUpAt&&!entry.lookupStatus));
-      if (!entries.length) {focusPrivateDncPins();showToast(`${created} new pins created from saved locations. No online lookup repeated. Use Refresh Locations to recheck unresolved addresses.`);return;}
+      if (!entries.length) {focusPrivateDncPins();showToast(`${pins.filter(p=>p.privateDncKey).length} Do Not Call pins on map; ${privateDncAddresses.filter(e=>!validDncCoordinates(e)).length} addresses need review. No lookup repeated.`);return;}
       const message=refresh ? `Refresh ${entries.length} addresses with the U.S. Census geocoder? This sends street address, city, state and ZIP to Census and may move matched pins. Notes and tags stay. Results are approximate. No names or Do Not Call labels are sent.` : `Create pins by looking up ${entries.length} new addresses with the U.S. Census geocoder once? Census receives street address, city, state and ZIP. No names or Do Not Call labels are sent. Results are approximate and saved on this device; reopening or reimporting does not repeat lookups.`;
       if (!confirm(message)) return;
       dncPinBusy=true;const run=++dncPinRun;updateDncPinSummary();
@@ -934,21 +934,25 @@
           document.getElementById('dnc-pin-summary').textContent=`Looking up address ${completed+1} of ${entries.length}. Keep the app open.`;
           let result=null,error=false;
           try {result=await lookupCensusAddress(entry);} catch {error=true;}
-          if (run!==dncPinRun) break;
           entry.lookedUpAt=new Date().toISOString();
           if (result) {Object.assign(entry,result);entry.lookupStatus='matched';delete entry.lastRefreshStatus;}
           else if (validDncCoordinates(entry)) entry.lastRefreshStatus=error?'error':'no_match';
           else entry.lookupStatus=error?'error':'no_match';
           storePrivateDncAddresses();materializeKnownDncPins(refresh);savePins();syncAllMarkers();completed++;
+          if (run!==dncPinRun) break;
           if (completed<entries.length) await sleep(1100);
         }
       } finally {dncPinBusy=false;updateDncPinSummary();focusPrivateDncPins();showToast('Do Not Call pin creation finished. Unmatched addresses remain for review; they were not placed at guessed locations.');}
     }
 
     function focusPrivateDncPins() {
+      startupLocationCancelled=true;
       const located=pins.filter(p=>p.privateDncKey&&Number.isFinite(p.lat)&&Number.isFinite(p.lng));
       if (!located.length) return;
-      if (engine==='leaflet'&&lMap) lMap.fitBounds(L.latLngBounds(located.map(p=>[p.lat,p.lng])),{padding:[40,40],maxZoom:17});
+      document.getElementById('left-sidebar').dataset.closed='true';
+      document.getElementById('right-drawer').classList.add('hidden');
+      selectedPinId=null;syncAllMarkers();
+      if (engine==='leaflet'&&lMap) {const top=Math.min(lMap.getSize().y/2,Math.ceil(document.getElementById('main-toolbar').getBoundingClientRect().bottom)+24);lMap.fitBounds(L.latLngBounds(located.map(p=>[p.lat,p.lng])),{paddingTopLeft:[40,top],paddingBottomRight:[56,56],maxZoom:17});}
       else if (engine==='google'&&gMap) {const bounds=new google.maps.LatLngBounds();located.forEach(p=>bounds.extend({lat:p.lat,lng:p.lng}));gMap.fitBounds(bounds);}
     }
 
@@ -1751,8 +1755,8 @@ updatePanelBounds();
   requestAnimationFrame(() => { if (typeof updatePanelBounds === 'function') updatePanelBounds(); });
  };
  window.addEventListener('resize', refresh);
- window.visualViewport?.addEventListener('resize', refresh);
- window.visualViewport?.addEventListener('scroll', refresh);
+ if (window.visualViewport) window.visualViewport.addEventListener('resize', refresh);
+ if (window.visualViewport) window.visualViewport.addEventListener('scroll', refresh);
  refresh();
 })();
 </script><script>
