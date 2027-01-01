@@ -630,6 +630,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       if(dataLoadError){alert('Saved records could not be read safely. No data was changed. Do not clear app storage. Contact support or recover from a backup.');return;}
       initUIControls();
+      if(window.AndroidBridge&&typeof window.AndroidBridge.appReady==='function')window.AndroidBridge.appReady();
       if(credentialLoadError)showToast('Device provider credentials could not be read. Existing credentials were retained; reconfigure provider access if needed.');
       localStorage.setItem(STORAGE_INIT_KEY,'true');
       materializeKnownDncPins();
@@ -2066,9 +2067,11 @@
       return 'MapNotes_Backup_'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+'-'+pad(d.getMinutes())+'-'+pad(d.getSeconds())+'.mapnotes';
     }
     window.mapnotesNativeResult = result => {
+      if(document.getElementById('backup-modal').classList.contains('hidden'))openBackupPanel();
       backupStatus(result.message || 'Document operation finished.');
     };
     window.mapnotesNativeImport = async content => {
+      if(document.getElementById('backup-modal').classList.contains('hidden'))openBackupPanel();
       try {
         if(typeof content !== 'string' || new TextEncoder().encode(content).length > 30*1024*1024) throw Error('Backup exceeds 30 MB');
         if(dncPinBusy||batchPasteBusy||addressClickBusy) throw Error('Wait for active property lookups before importing.');

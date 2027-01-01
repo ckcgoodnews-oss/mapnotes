@@ -77,3 +77,17 @@ test('alternate native restore uses the app chooser without changing stored reco
  const r=runtime();r.run("window.AndroidBridge={openBackup:()=>{throw Error('Wrong picker')},openSharedBackup:()=>{window.alternateOpened=true}};openBackupPicker(false,true)");
  assert.equal(r.run('window.alternateOpened'),true);assert.equal(r.run('pins[0].lat'),39.77);
 });
+
+test('native completion after recreation opens the backup panel without changing records',()=>{
+ const r=runtime();r.run("document.getElementById('backup-modal').classList.add('hidden');window.mapnotesNativeResult({status:'error',message:'Backup interrupted before writing. Export again.'})");
+ assert.equal(r.run("document.getElementById('backup-modal').classList.contains('hidden')"),false);
+ assert.match(r.elements.get('backup-status').textContent,/interrupted/);assert.equal(r.run('pins[0].lat'),39.77);
+});
+test('native import after recreation reveals review but does not restore automatically',async()=>{
+ const r=runtime();const incoming=Core.makeBackup({pins:[{...original,id:'pending-native'}],serviceHours:2});
+ r.run("document.getElementById('backup-modal').classList.add('hidden')");
+ await r.run('window.mapnotesNativeImport('+JSON.stringify(JSON.stringify(incoming))+')');
+ assert.equal(r.run("document.getElementById('backup-modal').classList.contains('hidden')"),false);
+ assert.equal(r.run("document.getElementById('backup-review').classList.contains('hidden')"),false);
+ assert.equal(r.run('stagedBackup.pins[0].id'),'pending-native');assert.equal(r.run('pins[0].id'),'p1');
+});
