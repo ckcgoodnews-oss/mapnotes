@@ -706,7 +706,14 @@
       layer.on('loading',()=>{failed=0;succeeded=0;reported=false;});
       layer.on('tileload',()=>{succeeded++;});
       layer.on('tileerror',()=>{failed++;});
-      layer.on('load',()=>{if(failed>0&&succeeded===0&&!reported){reported=true;retryOrFallback(kind,generation);}else if(failed&&generation===layerGeneration){updateMapControls('Some map tiles unavailable');}});
+      layer.on('load',()=>{
+        if(failed>0&&succeeded===0&&!reported){
+          reported=true;
+          // Leaflet finishes _tileReady after firing load; removing a layer synchronously
+          // from this event can null its map reference mid-handler.
+          setTimeout(()=>retryOrFallback(kind,generation),0);
+        }else if(failed&&generation===layerGeneration){updateMapControls('Some map tiles unavailable');}
+      });
       return layer;
     }
     function buildLeafletLayers(){

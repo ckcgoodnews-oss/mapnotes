@@ -1,7 +1,7 @@
 name: MapNotes regression
 on:
   push:
-    branches: ['codex/mapnotes-mapping-backup-locks', 'main']
+    branches: ['main']
   pull_request:
     branches: ['main']
 permissions:
