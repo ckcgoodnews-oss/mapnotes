@@ -64,3 +64,16 @@ test('native provider credential migration removes plaintext only after successf
  assert.equal(r.run("readMapCredential('mapnotes_arcgis_api_key')"),'synthetic-key');
  assert.equal(r.memory.has('mapnotes_arcgis_api_key'),false);
 });
+
+test('native share bypasses document picker and waits for external completion',async()=>{
+ const r=runtime();r.run("window.showSaveFilePicker=()=>{throw Error('Share must bypass save picker')};window.AndroidBridge={shareBackup:(name,content)=>{window.shared={name,content};}};document.getElementById('backup-encrypt').checked=false");
+ await r.run('exportBackup(true,true)');
+ const shared=JSON.parse(r.run('JSON.stringify(window.shared)'));
+ assert.match(shared.name,/\.mapnotes$/);assert.equal(Core.readBackup(JSON.parse(shared.content)).pins.length,1);
+ assert.match(r.elements.get('backup-status').textContent,/Preparing backup/);
+ assert.doesNotMatch(r.elements.get('backup-status').textContent,/verified/i);
+});
+test('alternate native restore uses the app chooser without changing stored records',()=>{
+ const r=runtime();r.run("window.AndroidBridge={openBackup:()=>{throw Error('Wrong picker')},openSharedBackup:()=>{window.alternateOpened=true}};openBackupPicker(false,true)");
+ assert.equal(r.run('window.alternateOpened'),true);assert.equal(r.run('pins[0].lat'),39.77);
+});

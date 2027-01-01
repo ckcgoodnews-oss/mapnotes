@@ -8,8 +8,8 @@ android {
         applicationId "com.mapnotes.ministry"
         minSdk 24
         targetSdk 34
-        versionCode 4
-        versionName "4.0.0"
+        versionCode 5
+        versionName "4.0.1"
     }
 
     // A separate test package cannot overwrite the installed production application.
@@ -18,8 +18,21 @@ android {
         production { dimension "distribution" }
         sandbox { dimension "distribution"; applicationIdSuffix ".v4test"; versionNameSuffix "-test" }
     }
+    // Supply authorized signing credentials through the local build environment only.
+    def signingStore = System.getenv('MAPNOTES_SIGNING_STORE_FILE')
+    if (signingStore) {
+        signingConfigs {
+            originalIdentity {
+                storeFile file(signingStore)
+                storePassword System.getenv('MAPNOTES_SIGNING_STORE_PASSWORD')
+                keyAlias System.getenv('MAPNOTES_SIGNING_KEY_ALIAS')
+                keyPassword System.getenv('MAPNOTES_SIGNING_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (signingStore) signingConfig signingConfigs.originalIdentity
             minifyEnabled false
         }
     }

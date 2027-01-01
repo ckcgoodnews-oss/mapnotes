@@ -497,6 +497,9 @@
           <button id="backup-restore-local" class="bg-white/10 rounded px-3 py-2 text-xs">Restore from Device</button>
           <button id="backup-restore-cloud" class="bg-white/10 rounded px-3 py-2 text-xs">Restore from Cloud</button>
         </div>
+        <button id="backup-share" class="w-full bg-sky-600 rounded px-3 py-2 text-xs">Share / Export Backup</button>
+        <button id="backup-restore-app" class="hidden w-full bg-white/10 rounded px-3 py-2 text-xs">Restore via Another App</button>
+        <p class="text-xs text-slate-300">If Dropbox or another app is missing from the file picker, use Share / Export Backup. To restore, use Restore via Another App or download the backup to your device first.</p>
         <button id="backup-validate" class="w-full bg-white/10 rounded px-3 py-2 text-xs">Validate Backup File</button>
         <button id="backup-recover-safety" class="w-full bg-white/10 rounded px-3 py-2 text-xs">Open Last Pre-Restore Safety Backup</button>
         <div id="backup-review" class="hidden space-y-2 border border-white/15 rounded p-3">
@@ -2055,6 +2058,7 @@
       document.getElementById('backup-summary').textContent=pins.length+' saved properties • '+pins.reduce((sum,p)=>sum+p.notes.length,0)+' visit notes • '+pins.filter(isAnyDnc).length+' DNC markers • '+privateDncAddresses.length+' private exclusions';
       document.getElementById('backup-review').classList.add('hidden');
       document.getElementById('backup-recover-safety').disabled=!localStorage.getItem(STORAGE_SAFETY_KEY);
+      document.getElementById('backup-restore-app').classList.toggle('hidden',!(window.AndroidBridge&&typeof window.AndroidBridge.openSharedBackup==='function'));
       backupStatus('');stagedBackup=null;
     }
     function backupName(){
@@ -2072,7 +2076,7 @@
         await inspectBackup(JSON.parse(content),validateOnly);
       } catch(error) { backupStatus('Backup not imported: '+(error.message || 'Invalid file')); }
     };
-    async function exportBackup(cloud=false){
+    async function exportBackup(cloud=false,share=false){
       if(dncPinBusy||batchPasteBusy||addressClickBusy){backupStatus('Wait for active property lookups to finish.');return;}
       const encrypted=document.getElementById('backup-encrypt').checked;
       const password=document.getElementById('backup-password').value;
@@ -2082,12 +2086,16 @@
       const filename=backupName();
       try{
         // Start the picker before asynchronous encryption so browsers retain user activation.
-        if(typeof window.showSaveFilePicker==='function'){
+        if(!share&&typeof window.showSaveFilePicker==='function'){
           try{handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'MapNotes backup',accept:{'application/json':['.mapnotes','.json']}}]});}
           catch(e){if(e.name==='AbortError'){backupStatus('Backup cancelled.');return;}backupStatus('System save picker unavailable; trying export.');}
         }
         const snapshot=currentBackup();
         const content=JSON.stringify(encrypted?await Core.encryptBackup(snapshot,password):snapshot,null,2);
+        if(share&&window.AndroidBridge&&typeof window.AndroidBridge.shareBackup==='function'){
+          backupStatus('Preparing backup for the Android share sheet.');
+          window.AndroidBridge.shareBackup(filename,content);return;
+        }
         if(handle){
           const writer=await handle.createWritable();await writer.write(content);await writer.close();
           const saved=await handle.getFile();
@@ -2114,13 +2122,13 @@
       }catch(e){backupStatus('Backup failed: '+(e&&e.message||'unknown error'));}
       finally{document.getElementById('backup-password').value='';}
     }
-    function openBackupPicker(validateOnly=false){
+    function openBackupPicker(validateOnly=false,otherApp=false){
       if(document.getElementById('backup-modal').classList.contains('hidden'))openBackupPanel();
       backupValidateOnly=validateOnly;stagedBackup=null;
       document.getElementById('backup-review').classList.add('hidden');
       if(window.AndroidBridge && typeof window.AndroidBridge.openBackup==='function'){
         backupStatus('Choose a local or cloud document provider in the Android system picker.');
-        window.AndroidBridge.openBackup();return;
+        if(otherApp&&typeof window.AndroidBridge.openSharedBackup==='function')window.AndroidBridge.openSharedBackup();else window.AndroidBridge.openBackup();return;
       }
       document.getElementById('input-import').click();
     }
@@ -2205,6 +2213,8 @@
       document.getElementById('backup-encrypt').onchange=e=>document.getElementById('backup-password').classList.toggle('hidden',!e.target.checked);
       document.getElementById('backup-local').onclick=()=>void exportBackup(false);
       document.getElementById('backup-cloud').onclick=()=>void exportBackup(true);
+      document.getElementById('backup-share').onclick=()=>void exportBackup(true,true);
+      document.getElementById('backup-restore-app').onclick=()=>openBackupPicker(false,true);
       document.getElementById('backup-restore-local').onclick=()=>openBackupPicker(false);
       document.getElementById('backup-restore-cloud').onclick=()=>{backupStatus('Select your authorized cloud provider in the device file picker.');openBackupPicker(false);};
       document.getElementById('backup-validate').onclick=()=>openBackupPicker(true);

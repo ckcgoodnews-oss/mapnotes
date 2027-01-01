@@ -158,13 +158,13 @@ cd android
 .\gradlew.bat assembleSandboxDebug lintSandboxDebug
 ```
 
-The sandbox flavor is com.mapnotes.ministry.v4test, version 4.0.0-test. It is a
+The sandbox flavor is com.mapnotes.ministry.v4test, version 4.0.1-test. It is a
 separate debug-signed test application. Its data is separate from production.
 The production flavor preserves com.mapnotes.ministry, increments versionCode
-to 4 and versionName to 4.0.0. Release signing is intentionally unconfigured until
+to 5 and versionName to 4.0.1. Release signing is intentionally unconfigured until
 the original MapNotes signing identity is verified. Never install a production
 variant over an existing application without matching its signing certificate and
-checking that versionCode 4 exceeds the installed version. Do not uninstall.
+checking that versionCode 5 exceeds the installed version. Do not uninstall.
 
 The supplied source has no signing keys, passwords, real records or credentials.
 Only the sandbox debuggable package enables WebView debugging; production disables it.
@@ -174,7 +174,7 @@ blocked. Insets include system bars, display cutouts and the on-screen keyboard.
 
 ### Verified v4 checks
 
-- 15 Node logic/core tests plus one Chrome browser regression passed locally.
+- 17 Node logic/core tests plus one Chrome browser regression passed locally.
 - Android sandbox build and lint passed (launcher-icon warnings remain).
 - Actual live Esri imagery, Indiana street names and address labels rendered in
   Indianapolis, Plainfield, Camby, Avon, Mooresville and Greenwood.
@@ -202,3 +202,44 @@ web assets, revert the release commit and bump the service-worker shell cache;
 never delete localStorage/IndexedDB. Android downgrades may be refused by Android;
 use a correctly signed forward-version recovery build and restore a validated
 backup after review. Keep the pre-restore safety snapshot until verified.
+
+### Signing a verified in-place Android upgrade
+
+Release builds may use an authorized existing identity through environment variables:
+MAPNOTES_SIGNING_STORE_FILE, MAPNOTES_SIGNING_STORE_PASSWORD,
+MAPNOTES_SIGNING_KEY_ALIAS and MAPNOTES_SIGNING_KEY_PASSWORD.
+Keep the keystore and values outside the repository. Setting these variables does
+not establish compatibility: compare the installed APK and candidate certificates,
+verify the package ID, and require an increasing versionCode before installing.
+Use adb install -r only after a validated private backup. Never uninstall or clear
+data as an upgrade workaround. The S20+ acceptance session established that its
+original installation used the existing local Android Debug certificate; a release
+build can retain that exact identity without shipping its key or password in source.
+The release variant itself disables application debugging.
+
+Android's document picker uses an opaque binary MIME type for .mapnotes exports
+so the operating system preserves the requested extension instead of appending
+.json. The payload remains the same versioned JSON/encrypted JSON format.
+
+### Manual cloud apps on Android
+
+If a cloud app is absent from Android's document-provider drawer, use
+Share / Export Backup. Android grants the chosen receiving app read access to
+only the generated cache file. Select the app/account/folder manually and verify
+the resulting upload there. A share-sheet handoff does not prove cloud sync.
+Shared cache files are retained temporarily for the receiving app and old files
+are pruned after 24 hours when preparing another share. They are not public files.
+
+Restore via Another App uses Android's app chooser with ACTION_GET_CONTENT for
+compatible apps. If Dropbox or another app does not offer a compatible picker,
+download/export the backup to local storage in that app first and then use
+Restore from Device. Both paths validate the backup and require restore review.
+No MapNotes cloud account, background upload, or direct Dropbox API is involved.
+
+Physical Galaxy S20+ acceptance additionally verified actual local SAF save with
+stream-close/read-back confirmation, native restore of nine synthetic records,
+exact record/coordinate/note retention, picker cancellation without record changes,
+and Android Keystore read/write/clear. The local .mapnotes filename is now
+preserved. Real user-record recovery snapshots remain private and are never part
+of repository tests, screenshots or fixtures. Manual cloud-share handoff and full
+cloud-file round-trip must be reported separately from local file verification.
