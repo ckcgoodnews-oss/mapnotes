@@ -10,3 +10,8 @@ Thumbs.db
 private/
 *.csv
 *private-do-not-call*.json
+
+*.mapnotes
+node_modules/
+playwright-report/
+test-results/
