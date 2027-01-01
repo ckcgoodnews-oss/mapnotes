@@ -50,6 +50,40 @@ public class MainActivity extends AppCompatActivity {
             if (!bridgeAllowed || !credentialName(name) || value == null || value.length() > 8192) return false;
             try { return credentials.put(name, value); } catch (Exception e) { return false; }
         }
+        @JavascriptInterface public void shareBackup(String name, String content) {
+            runOnUiThread(() -> {
+                if (!trusted()) return;
+                if (documentBusy) { report("busy", "A document operation is already open."); return; }
+                if (name == null || !name.matches("[A-Za-z0-9_.-]{1,120}") || !(name.endsWith(".mapnotes") || name.endsWith(".json")) || content == null || content.length() > MAX_BYTES) {
+                    report("error", "Invalid backup filename or size."); return;
+                }
+                byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+                if (bytes.length > MAX_BYTES) { report("error", "Backup exceeds 30 MB."); return; }
+                documentBusy = true;
+                files.execute(() -> {
+                    try {
+                        new JSONObject(content);
+                        File directory = new File(getCacheDir(), "shared_backups");
+                        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create private share cache");
+                        File[] previous = directory.listFiles();
+                        if (previous != null) for (File old : previous) if (old.isFile() && System.currentTimeMillis() - old.lastModified() > 86400000L) old.delete();
+                        File file = new File(directory, name);
+                        try (OutputStream output = new FileOutputStream(file)) { output.write(bytes); }
+                        Uri uri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".backupfiles", file);
+                        runOnUiThread(() -> {
+                            documentBusy = false;
+                            if (!trusted() || isFinishing() || isDestroyed()) return;
+                            Intent share = new Intent(Intent.ACTION_SEND).setType("application/octet-stream")
+                                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            share.setClipData(android.content.ClipData.newRawUri("MapNotes backup", uri));
+                            try { startActivity(Intent.createChooser(share, "Share MapNotes backup"));
+                                report("shared", "Backup handed to the Android share sheet. Choose Dropbox or another authorized app and verify the uploaded file there. Cloud upload is not verified."); }
+                            catch (ActivityNotFoundException unavailable) { report("error", "No file-sharing application is available."); }
+                        });
+                    } catch (Exception error) { runOnUiThread(() -> documentBusy = false); report("error", "Could not prepare backup for sharing. Application records are unchanged."); }
+                });
+            });
+        }
         @JavascriptInterface public void saveBackup(String name, String content) { saveExportFile(name, content); }
         @JavascriptInterface public void saveExportFile(String name, String content) {
             runOnUiThread(() -> {
@@ -63,19 +97,21 @@ public class MainActivity extends AppCompatActivity {
                 try { new JSONObject(content); } catch (Exception e) { report("error", "Backup must contain JSON."); return; }
                 pendingSave = bytes; documentBusy = true;
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
+                    .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
                 try { startActivityForResult(intent, SAVE); }
                 catch (ActivityNotFoundException e) { pendingSave = null; documentBusy = false; report("error", "No system document provider is available."); }
             });
         }
-        @JavascriptInterface public void openBackup() {
+        @JavascriptInterface public void openBackup() { openBackupUsing(Intent.ACTION_OPEN_DOCUMENT); }
+        @JavascriptInterface public void openSharedBackup() { openBackupUsing(Intent.ACTION_GET_CONTENT); }
+        private void openBackupUsing(String action) {
             runOnUiThread(() -> {
                 if (!trusted()) return;
                 if (documentBusy) { report("busy", "A document operation is already open."); return; }
                 documentBusy = true;
-                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                Intent intent = new Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                try { startActivityForResult(intent, OPEN); }
+                try { startActivityForResult(Intent.ACTION_GET_CONTENT.equals(action) ? Intent.createChooser(intent, "Choose backup app") : intent, OPEN); }
                 catch (ActivityNotFoundException e) { documentBusy = false; report("error", "No system document provider is available."); }
             });
         }
