@@ -34,6 +34,10 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> fileCallback;
     private byte[] pendingSave;
     private boolean documentBusy;
+    private boolean pageReady;
+    private String pendingDocumentResult;
+    private String pendingImportContent;
+    private boolean importDeliveryInFlight;
     private final ExecutorService files = Executors.newSingleThreadExecutor();
 
     private boolean trusted() { return webView != null && HOME.equals(webView.getUrl()); }
@@ -42,6 +46,9 @@ public class MainActivity extends AppCompatActivity {
         return "mapnotes_gmaps_api_key".equals(name) || "mapnotes_arcgis_api_key".equals(name) || "mapnotes_carto_api_key".equals(name);
     }
     public final class AndroidBridge {
+        @JavascriptInterface public void appReady() {
+            runOnUiThread(() -> { if (trusted()) { pageReady = true; deliverPendingDocumentEvents(); } });
+        }
         @JavascriptInterface public String getMapCredential(String name) {
             if (!bridgeAllowed || !credentialName(name)) return null;
             try { return credentials.get(name); } catch (Exception e) { return null; }
@@ -119,7 +126,24 @@ public class MainActivity extends AppCompatActivity {
     private void report(String status, String message) {
         JSONObject result = new JSONObject();
         try { result.put("status", status); result.put("message", message); } catch (Exception ignored) { return; }
-        runOnUiThread(() -> { if (trusted() && !isFinishing() && !isDestroyed()) webView.evaluateJavascript("window.mapnotesNativeResult && window.mapnotesNativeResult(" + result + ")", null); });
+        runOnUiThread(() -> { pendingDocumentResult = result.toString(); deliverPendingDocumentEvents(); });
+    }
+    private void deliverPendingDocumentEvents() {
+        if (!pageReady || !trusted() || isFinishing() || isDestroyed()) return;
+        if (pendingDocumentResult != null) {
+            final String result = pendingDocumentResult;
+            webView.evaluateJavascript("(function(){if(typeof window.mapnotesNativeResult!=='function')return false;window.mapnotesNativeResult(" + result + ");return true;})()", acknowledgement -> {
+                if ("true".equals(acknowledgement) && result.equals(pendingDocumentResult)) pendingDocumentResult = null;
+            });
+        }
+        if (pendingImportContent != null && !importDeliveryInFlight) {
+            final String content = pendingImportContent;
+            importDeliveryInFlight = true;
+            webView.evaluateJavascript("(function(){if(typeof window.mapnotesNativeImport!=='function')return false;window.mapnotesNativeImport(" + JSONObject.quote(content) + ");return true;})()", acknowledgement -> {
+                importDeliveryInFlight = false;
+                if ("true".equals(acknowledgement) && pendingImportContent == content) pendingImportContent = null;
+            });
+        }
     }
     private byte[] read(Uri uri) throws IOException {
         try (InputStream input = getContentResolver().openInputStream(uri); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -135,6 +159,7 @@ public class MainActivity extends AppCompatActivity {
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) pendingDocumentResult = state.getString("pending_document_result");
         credentials = new CredentialStore(this);
         FrameLayout root = new FrameLayout(this); root.setBackgroundColor(Color.parseColor("#020617"));
         webView = new WebView(this);
@@ -154,7 +179,12 @@ public class MainActivity extends AppCompatActivity {
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                pageReady = false; importDeliveryInFlight = false;
                 bridgeAllowed = HOME.equals(url); super.onPageStarted(view, url, icon);
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (HOME.equals(url)) { pageReady = true; deliverPendingDocumentEvents(); }
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
@@ -198,6 +228,11 @@ public class MainActivity extends AppCompatActivity {
         if (result != RESULT_OK || data == null || data.getData() == null) { documentBusy = false; report("cancelled", "File selection cancelled. No application records changed."); return; }
         Uri uri = data.getData();
         if (!"content".equals(uri.getScheme())) { documentBusy = false; report("error", "Choose a system document provider."); return; }
+        if (request == SAVE && bytes == null) {
+            documentBusy = false;
+            report("error", "Backup interrupted before writing. Your application records are unchanged. Export again and do not rely on the selected file.");
+            return;
+        }
         files.execute(() -> {
             try {
                 if (request == SAVE) {
@@ -213,13 +248,18 @@ public class MainActivity extends AppCompatActivity {
                     report("verified", "Backup written, closed and verified through the document provider. Cloud synchronization is unverified.");
                 } else {
                     String content = new String(read(uri), StandardCharsets.UTF_8);
-                    runOnUiThread(() -> { if (trusted()) webView.evaluateJavascript("window.mapnotesNativeImport && window.mapnotesNativeImport(" + JSONObject.quote(content) + ")", null); });
+                    runOnUiThread(() -> { pendingImportContent = content; deliverPendingDocumentEvents(); });
                 }
             } catch (Exception e) { report("error", "Document operation failed. Your application records are unchanged; verify provider availability and retry."); }
             finally { runOnUiThread(() -> documentBusy = false); }
         });
     }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (pendingDocumentResult != null) state.putString("pending_document_result", pendingDocumentResult);
+        super.onSaveInstanceState(state);
+    }
     @Override protected void onDestroy() {
+        pageReady = false; pendingImportContent = null; importDeliveryInFlight = false;
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         pendingSave = null; files.shutdown();
         if (webView != null) { webView.removeJavascriptInterface("AndroidBridge"); webView.destroy(); webView = null; }
