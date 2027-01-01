@@ -12,7 +12,7 @@ Allow location access when prompted: MapNotes tries to start at your GPS locatio
 
 Your records and other users
 
-Everyone can open the same website, but pins, household names, tags, visit notes, and hours are stored locally in the browser or installed web app being used. There is no automatic sharing or syncing between devices. Records are stored as JSON in browser localStorage; the app does not add its own encryption or password protection. Exported JSON files are readable files, so choose their storage and sharing location carefully.
+Everyone can open the same website, but pins, household names, tags, visit notes, and hours are stored locally in the browser or installed web app being used. There is no automatic sharing or syncing between devices. Records are stored as JSON in browser localStorage; the app does not separately encrypt local browser records. Backup exports are readable unless you choose password encryption; select their destination carefully.
 
 Use your usual device and the same browser or Home Screen app each time. Do not assume Safari and a Home Screen installation share the same storage. Private browsing is not suitable for keeping lasting records.
 
@@ -24,7 +24,7 @@ Change the map view
 
 Use the View dropdown in the toolbar. Satellite + streets shows imagery with an optional street overlay. Satellite shows imagery without that overlay. Street map shows a road map with built-in labels. Your choice is remembered on this device.
 
-The Streets toggle is available for the ArcGIS Satellite + streets view. Street map labels are part of its base map. All three map views need internet for new map tiles.
+The Streets toggle is available for hybrid views with a separate or switchable label layer. Street map labels are part of its base map. All three map views need internet for new map tiles.
 
 Clear records in a selected area
 
@@ -38,7 +38,7 @@ Enter a street address or place in the top search field, including the city when
 
 Alternatively, move around the map and tap a roof or location, then confirm its numbered property address to create a pin. Each tap can create another pin; tap an existing marker to edit its record.
 
-Drag a pin to adjust its position. Moving it saves its coordinates, but does not automatically correct the displayed address. Check the address against the actual location and edit the title if necessary.
+Saved pins are locked. Open a pin, choose Unlock / Move Pin, confirm, then save the corrected position or cancel. A position correction does not change the displayed address. Check the address against the actual location and edit the title if necessary.
 
 Use + and minus to zoom, or pinch the map. The target button centers the map on your location when you allow location access. Streets: ON shows road labels; # Num: ON requests house numbers. Number coverage depends on the area and available data.
 
@@ -74,13 +74,13 @@ The Monthly Service Hours label does not mean the total resets automatically eac
 
 Back up and move your records
 
-Open Territory Doors and tap Export. Save the downloaded mapnotes-territory-YYYY-MM-DD.json file in Files or another location you control. The backup includes pins, tags, notes, follow-up dates, and service hours. It does not contain map tiles.
+Open Territory Doors and tap Export or open Settings > Backup & Restore. Choose device or cloud export and save the MapNotes_Backup file. It includes saved icons, coordinates, visits, addresses, DNC, notes, hours and preferences, but not tiles or API keys.
 
 Export after a session and before changing devices, importing data, or clearing anything. Keep older backups separately if exporting again on the same date. Clearing browser/site data can remove local records; storage on the device is not a backup.
 
-To restore or transfer, copy a trusted MapNotes JSON backup to the destination device. Open MapNotes there, then tap Import or Import Android Backup and select the file.
+To restore or transfer, copy a trusted MapNotes JSON backup to the destination device. Open MapNotes there, then tap Import or Import Backup and select the file.
 
-Normal backup import REPLACES ordinary pins rather than merging them, while current protected Do Not Call pins are kept. A standard exported backup also replaces the hours. There is no import confirmation step, so export your current records first. Changes made afterward on different devices remain separate.
+After validation, choose merge, complete restore or selective merge. A safety backup and confirmation are required before restoring. Existing DNC protections are retained. Changes made on different devices remain separate.
 
 Offline use
 
@@ -92,7 +92,7 @@ There is no background upload queue or later synchronization with other users. Y
 
 Delete or start over
 
-Delete is disabled for imported protected Do Not Call pins. For other records, Delete in a pin detail panel removes that pin and its associated details immediately; there is no confirmation or undo.
+Delete is disabled for imported protected Do Not Call pins. For other records, Delete in a pin detail panel asks for confirmation before removing that pin and its associated details.
 
 Clear All (Fresh Start) asks for confirmation, then removes ordinary pins and service hours. Imported protected Do Not Call records and the private address list are kept. It does not remove separately exported backup files. Export before deleting anything you might need.
 
@@ -106,7 +106,7 @@ Records appear empty: check that you opened the same device, browser, and Home S
 
 Import says Invalid JSON backup file: choose an original MapNotes .json export rather than an APK, ZIP, screenshot, or edited document.
 
-Map settings: the gear button opens Map Engine Settings. Leave the optional Google Maps key blank for the default ArcGIS satellite view. Use Default Satellite returns to that mode.
+Map settings: the gear button opens Map Engine Settings. Select ArcGIS, CARTO, Google or OpenStreetMap in Settings. Detailed Indiana views can use the Indiana GIS street overlay without an ArcGIS key; global current labels require authorized provider access.
 
 PRIVATE DO NOT CALL LISTS
 
@@ -114,4 +114,10 @@ Import accepts a private MapNotes Do Not Call address JSON list. Entries match l
 
 ONE TIME LOCATION LOOKUP AND REFRESH
 
-Results, including unsuccessful attempts, are saved on this device and included in Export. Reopening or reimporting the same addresses does not repeat the lookup. Create DNC Pins uses saved results and looks up only new, unattempted addresses after approval. Refresh Locations explicitly rechecks addresses online and can move pins; notes and tags are kept. Stop pauses further lookups and retains completed results. The directory shows how many addresses are on the map and how many need review.
+Results, including unsuccessful attempts, are saved on this device and included in Export. Reopening or reimporting the same addresses does not repeat the lookup. Create DNC Pins uses saved results and looks up only new, unattempted addresses after approval. Refresh Locations rechecks address lookup suggestions online, without moving any saved pin. Stop pauses further lookups and retains completed results. The directory shows how many addresses are on the map and how many need review.
+
+
+MAPNOTES V3: SAVED MARKER LOCKS AND BACKUPS
+Saved markers lock automatically. To adjust one, open its details and choose Unlock / Move Pin, confirm, reposition, then save or cancel. DNC records are excluded from bulk changes.
+Settings > Backup & Restore supports local file exports, system/cloud picker sharing where available, validation, merge, complete and selective restore. Backups preserve coordinates, visits, addresses, DNC, notes, tags, hours and map preferences; API credentials are not exported. Optional password encryption protects backups. Verify files in your chosen destination.
+Map Settings supports ArcGIS, ArcGIS + CARTO, Google and OpenStreetMap. Without a key, detailed Indiana imagery uses official road centerlines. Current ArcGIS label tiles and CARTO/Google services require appropriate access. Font and road-outline controls apply to the Indiana GIS overlay only.

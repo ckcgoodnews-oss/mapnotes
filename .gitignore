@@ -10,3 +10,19 @@ Thumbs.db
 private/
 *.csv
 *private-do-not-call*.json
+
+*.mapnotes
+node_modules/
+playwright-report/
+test-results/
+
+# Native build products and device-local secrets
+android/.gradle/
+android/**/build/
+android/local.properties
+android/app/src/main/assets/public/
+*.jks
+*.keystore
+*.p12
+*.idsig
+release/

@@ -2,12 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>MapNotes</title>
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="stylesheet" href="vendor/tailwind.css" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
   <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="mapnotes-core.js"></script>
   <style>
     html, body, #map-container, #leaflet-map, #google-map {
       height: 100%;
@@ -36,7 +38,7 @@
       border: 2.5px solid #ffffff;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
       font-size: 17px;
-      cursor: grab;
+      cursor: pointer;
       transition: transform 0.12s ease, box-shadow 0.12s ease;
       user-select: none;
     }
@@ -49,21 +51,31 @@
       transform: scale(1.16);
     }
     .house-num-label {
+      width: max-content;
+      line-height: 1.2;
       background: rgba(15, 23, 42, 0.88);
       color: #fef08a;
       border: 1px solid rgba(250, 204, 21, 0.65);
       border-radius: 4px;
       padding: 1px 4px;
-      font-size: 10px;
+      font-size: var(--house-number-font, 10px);
       font-weight: 700;
       white-space: nowrap;
-      pointer-events: none;
+      pointer-events: auto;
+      cursor: pointer;
       box-shadow: 0 1px 4px rgba(0,0,0,0.75);
       transform: translate(-50%, -50%);
     }
     .street-labels-tile {
       filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.95)) contrast(1.15);
     }
+    .street-labels-tile { pointer-events:none; }
+    .low-contrast .street-labels-tile { filter:none; }
+    .indiana-road-label { position:absolute; white-space:nowrap; pointer-events:none; color:#fff; font-size:var(--street-font,13px); font-weight:700; text-shadow:0 0 2px #000,0 1px 2px #000,1px 0 2px #000,-1px 0 2px #000; transform-origin:center; }
+    .low-contrast .indiana-road-label { text-shadow:0 1px 2px #222; }
+    .house-num-label.estimated { border-style:dashed; color:#fff; }
+    #map-provider-status { max-width:100%; font-size:11px; padding:3px 7px; }
+    #relocate-bar { position:fixed; bottom:calc(76px + var(--safe-bottom, 0px)); left:12px; right:70px; z-index:45; padding:10px; }
     .select-crosshair {
       cursor: crosshair !important;
       touch-action: none;
@@ -180,6 +192,7 @@
           <span>⬚</span><span>Select</span>
         </button>
         <button id="btn-clear-area" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-200 text-xs font-semibold shrink-0">Clear Area</button>
+        <span id="map-provider-status" class="text-xs text-slate-300" role="status"></span>
         <label class="text-xs flex items-center gap-1">View
           <select id="map-view" aria-label="Map view" class="rounded-lg bg-slate-900 text-white px-2 py-1.5">
             <option value="hybrid">Satellite + streets</option>
@@ -218,12 +231,12 @@
         <div class="flex items-center justify-between">
           <div>
             <h2 class="font-bold text-sm">Territory Doors (<span id="pin-count">0</span>)</h2>
-            <p class="text-[11px] text-slate-400">Tap roof to log visit • Drag pin to adjust</p>
+            <p class="text-[11px] text-slate-400">Tap roof to log visit • Saved pins are locked</p>
           </div>
           <div class="flex items-center gap-1">
             <button id="btn-export" title="Export JSON Backup" class="px-2 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white text-[11px] font-semibold">Export</button>
             <label title="Import JSON Backup" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium cursor-pointer">
-              Import<input id="input-import" type="file" accept=".json,application/json" class="hidden" />
+              Import<input id="input-import" type="file" accept=".json,.mapnotes,application/json" class="hidden" />
             </label>
           </div>
         </div>
@@ -232,11 +245,11 @@
           <button id="btn-reset-blank" title="Wipe all pins & hours for a fresh blank slate" class="flex-1 px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 text-[11px] font-semibold">
             🗑️ Clear All (Fresh Start)
           </button>
-          <button id="btn-restore-pretagged" title="Import a MapNotes JSON backup" class="flex-1 px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/30 text-[11px] font-semibold">Import Android Backup</button>
+          <button id="btn-restore-pretagged" title="Import a MapNotes JSON backup" class="flex-1 px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/30 text-[11px] font-semibold">Import Backup</button>
         </div>
       </div>
 
-      <p class="px-3 py-1 text-xs text-slate-400">Import accepts backups or a private Do Not Call JSON list. Imported exclusions are kept during resets.</p>
+      <p class="px-3 py-1 text-xs text-slate-400">Import accepts local/cloud backups or a private Do Not Call JSON list. Saved positions and exclusions are preserved.</p>
       <div class="px-3 py-1.5 border-b border-white/10 space-y-1">
         <div class="flex flex-wrap gap-1">
           <button id="btn-dnc-create" type="button" class="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200 text-xs">Create DNC Pins</button>
@@ -263,6 +276,9 @@
         <div class="flex-1 min-w-0">
           <input id="detail-title" type="text" class="w-full bg-transparent font-bold text-sm text-white border-b border-transparent focus:border-sky-400 focus:outline-none truncate" placeholder="Address / Street Label" />
           <p id="detail-address" class="text-[11px] text-slate-300 mt-0.5 break-words"></p>
+          <p id="detail-lock-status" class="text-xs text-emerald-200 mt-1">🔒 Position locked</p>
+          <button id="btn-move-pin" type="button" class="px-2 py-1 rounded bg-white/10 text-xs">Unlock / Move Pin</button>
+          <p id="detail-dnc-warning" class="hidden text-xs text-rose-200 mt-1">Do Not Call — protected from bulk changes.</p>
         </div>
         <button id="close-drawer-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white">✕</button>
       </div>
@@ -304,6 +320,7 @@
         </div>
       </div>
 
+      <div id="detail-status-history" class="px-3 py-2 text-xs text-slate-300 border-b border-white/10"></div>
       <!-- Visit & Literature Log -->
       <div class="flex-1 overflow-y-auto p-3 space-y-2" id="detail-notes-list"></div>
 
@@ -418,6 +435,13 @@
       </div>
     </div>
 
+    <div id="relocate-bar" class="hidden glass-panel rounded-xl space-y-2">
+      <p class="text-xs">Move the pin or tap its corrected location. Nothing changes until you save.</p>
+      <div class="flex gap-2">
+        <button id="save-new-position" class="px-3 py-2 rounded bg-emerald-600 text-xs">Save New Position</button>
+        <button id="cancel-new-position" class="px-3 py-2 rounded bg-white/10 text-xs">Cancel</button>
+      </div>
+    </div>
     <!-- Settings Modal -->
     <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div class="glass-panel rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
@@ -425,17 +449,75 @@
           <h3 class="font-bold text-base">Map Engine Settings</h3>
           <button id="close-settings-btn" class="p-1 rounded-lg hover:bg-white/10 text-slate-300">✕</button>
         </div>
-        <p class="text-xs text-slate-300 leading-relaxed">
-          Default mode works immediately with satellite imagery, street names, and rooftop house numbers. Optionally enter a Google Maps key below for 45° Hybrid view.
-        </p>
-        <input id="gmaps-key-input" type="password" placeholder="Optional Google Maps Key (Leave blank for default)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+        <label class="block text-xs">Provider
+          <select id="map-provider-input" class="block w-full rounded bg-slate-950 border border-white/15 px-2 py-2 mt-1">
+            <option value="arcgis">ArcGIS (Hybrid, Satellite, Streets)</option>
+            <option value="indiana">ArcGIS imagery + Indiana GIS streets</option>
+            <option value="carto">ArcGIS imagery + CARTO labels</option>
+            <option value="google">Google Maps (Hybrid, Satellite, Streets)</option>
+            <option value="osm">OpenStreetMap (Street map)</option>
+          </select>
+        </label>
+        <label class="block text-xs">ArcGIS Location Platform API key
+          <input id="arcgis-key-input" type="password" autocomplete="off" placeholder="Optional; required for current ArcGIS labels" class="w-full px-3 py-2 rounded bg-slate-950 border border-white/15 mt-1" />
+        </label>
+        <label class="block text-xs">CARTO API key
+          <input id="carto-key-input" type="password" autocomplete="off" placeholder="Required for CARTO labels" class="w-full px-3 py-2 rounded bg-slate-950 border border-white/15 mt-1" />
+        </label>
+        <label class="block text-xs">Google Maps API key
+          <input id="gmaps-key-input" type="password" autocomplete="off" placeholder="Required for Google Maps" class="w-full px-3 py-2 rounded bg-slate-950 border border-white/15 mt-1" />
+        </label>
+        <p class="text-xs text-slate-300">Current ArcGIS imagery labels need a Location Platform key with static basemap access. Legacy Esri tiles are a transitional option; they may stop working. CARTO and Google require authorized access. Without an ArcGIS key, detailed Indiana views use Indiana GIS road centerlines. Those labels and road outlines can be styled; raster and Google labels cannot. Keys are stored on this device and excluded from backups.</p>
+        <label class="flex gap-2 items-center text-xs"><input id="settings-marker-visible" type="checkbox" /> Show saved property icons</label>
+        <label class="flex gap-2 items-center text-xs"><input id="settings-fallback" type="checkbox" /> Automatic fallback if tiles fail</label>
+        <label class="flex gap-2 items-center text-xs"><input id="settings-contrast" type="checkbox" /> Improve street-label contrast</label>
+        <label class="flex gap-2 items-center text-xs"><input id="settings-road-outlines" type="checkbox" /> Draw road outlines (Indiana GIS labels)</label>
+        <label class="block text-xs">Indiana street-label font size <input id="settings-street-font" class="block w-full" type="range" min="10" max="22" /></label>
+        <label class="block text-xs">House number font size <input id="settings-house-font" class="block w-full" type="range" min="9" max="20" /></label>
+        <label class="block text-xs">Default map zoom <input id="settings-default-zoom" class="w-20 rounded bg-slate-950 border border-white/15 px-2 py-1" type="number" min="2" max="21" /></label>
+        <button id="open-backup-btn" class="w-full px-3 py-2 rounded bg-sky-600 text-white text-xs font-semibold">Backup &amp; Restore</button>
         <div class="flex items-center justify-between pt-2">
-          <button id="clear-gmaps-key-btn" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-slate-300">Use Default Satellite</button>
-          <button id="save-gmaps-key-btn" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Save &amp; Apply</button>
+          <button id="clear-gmaps-key-btn" class="px-3 py-1.5 rounded bg-white/10 text-xs">Use Default ArcGIS</button>
+          <button id="save-gmaps-key-btn" class="px-4 py-1.5 rounded bg-emerald-600 text-xs font-semibold">Save &amp; Apply</button>
         </div>
+
       </div>
     </div>
 
+    <div id="backup-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+      <div class="glass-panel rounded-2xl max-w-md w-full p-5 space-y-3">
+        <div class="flex items-center justify-between"><h3 class="font-bold">Backup &amp; Restore</h3><button id="close-backup-btn" class="px-2 py-1">✕</button></div>
+        <p id="backup-summary" class="text-xs text-slate-300"></p>
+        <p class="text-xs text-slate-300">Backups include property icons, locked coordinates, visit history, notes, private DNC records, service hours and map preferences. API keys are excluded. Cloud backups use your system file picker or share sheet; no data is uploaded automatically.</p>
+        <label class="flex gap-2 items-center text-xs"><input id="backup-encrypt" type="checkbox" /> Encrypt with password (recommended for cloud)</label>
+        <input id="backup-password" type="password" autocomplete="new-password" placeholder="Backup password (12+ characters)" class="hidden w-full px-3 py-2 rounded bg-slate-950 border border-white/15" />
+        <div class="grid grid-cols-2 gap-2">
+          <button id="backup-local" class="bg-emerald-600 rounded px-3 py-2 text-xs">Back Up to Device</button>
+          <button id="backup-cloud" class="bg-sky-600 rounded px-3 py-2 text-xs">Back Up to Cloud</button>
+          <button id="backup-restore-local" class="bg-white/10 rounded px-3 py-2 text-xs">Restore from Device</button>
+          <button id="backup-restore-cloud" class="bg-white/10 rounded px-3 py-2 text-xs">Restore from Cloud</button>
+        </div>
+        <button id="backup-validate" class="w-full bg-white/10 rounded px-3 py-2 text-xs">Validate Backup File</button>
+        <button id="backup-recover-safety" class="w-full bg-white/10 rounded px-3 py-2 text-xs">Open Last Pre-Restore Safety Backup</button>
+        <div id="backup-review" class="hidden space-y-2 border border-white/15 rounded p-3">
+          <p id="backup-review-summary" class="text-xs"></p>
+          <label class="block text-xs">Restore mode
+            <select id="restore-mode" class="block w-full rounded bg-slate-950 border border-white/15 px-2 py-2">
+              <option value="merge">Merge — preserve existing coordinates and DNC</option>
+              <option value="replace">Complete restore — preserve protected DNC</option>
+              <option value="selective">Selective merge</option>
+            </select>
+          </label>
+          <div id="restore-categories" class="hidden space-y-1 text-xs">
+            <label class="block"><input id="restore-properties" type="checkbox" checked /> Properties, visit history, notes and DNC</label>
+            <label class="block"><input id="restore-hours" type="checkbox" checked /> Service hours</label>
+            <label class="block"><input id="restore-settings" type="checkbox" checked /> Map settings and view</label>
+          </div>
+          <button id="backup-apply" class="w-full bg-emerald-600 rounded px-3 py-2 text-xs">Confirm Restore</button>
+        </div>
+        <p id="backup-status" class="text-xs text-slate-300" role="status"></p>
+      </div>
+    </div>
     <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium shadow-2xl border border-sky-400/40"></div>
   </div>
 
@@ -447,9 +529,16 @@
     const STORAGE_VIEW_KEY = 'mapnotes_view_v1';
     const STORAGE_CENTER_KEY = 'mapnotes_center_v1';
     const STORAGE_DNC_KEY = 'mapnotes_private_dnc_v1';
+    const STORAGE_PREFS_KEY = 'mapnotes_preferences_v3';
+    const STORAGE_ARCGIS_KEY = 'mapnotes_arcgis_api_key';
+    const STORAGE_CARTO_KEY = 'mapnotes_carto_api_key';
+    const STORAGE_HOUR_HISTORY_KEY = 'mapnotes_hours_history_v3';
+    const STORAGE_SAFETY_KEY = 'mapnotes_safety_backup_v3';
+    const Core = MapNotesCore;
     let privateDncAddresses = [];
     let dncPinRun = 0, dncPinBusy = false, dncLookupSequence = 0;
     try { const saved = JSON.parse(localStorage.getItem(STORAGE_DNC_KEY) || '[]'); if (Array.isArray(saved)) privateDncAddresses = saved; } catch {}
+    const INDIANA_ROADS_URL='https://gisdata.in.gov/server/rest/services/Hosted/Road_Centerlines_of_Indiana_Current/FeatureServer/0/query';
     const INDIANA_GIS_URL = 'https://gisdata.in.gov/server/rest/services/Hosted/Address_Points_of_Indiana_Current/FeatureServer/0/query';
 
     const STATUS_PRESETS = [
@@ -469,28 +558,65 @@
     const PRETAGGED_HOUSEHOLDERS = [];
 
     let pins = [];
-    if (!localStorage.getItem(STORAGE_INIT_KEY)) {
-      pins = JSON.parse(JSON.stringify(PRETAGGED_HOUSEHOLDERS));
-      localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(pins));
-      localStorage.setItem(STORAGE_INIT_KEY, 'true');
-    } else {
-      pins = JSON.parse(localStorage.getItem(STORAGE_PINS_KEY) || '[]');
+    let dataLoadError = null;
+    try {
+      const stored = localStorage.getItem(STORAGE_PINS_KEY);
+      pins = Core.normalizePins(stored ? JSON.parse(stored) : PRETAGGED_HOUSEHOLDERS);
+    } catch (e) { dataLoadError=e; }
+    let serviceHours = Number(localStorage.getItem(STORAGE_HOURS_KEY) || '0');
+    if (!Number.isFinite(serviceHours)||serviceHours<0) serviceHours=0;
+    let serviceHourHistory=[];
+    try {const h=JSON.parse(localStorage.getItem(STORAGE_HOUR_HISTORY_KEY)||'[]');if(Array.isArray(h)) serviceHourHistory=h;}catch{}
+    let credentialLoadError=false;
+    function readMapCredential(key) {
+      const native=window.AndroidBridge;
+      if(native && typeof native.getMapCredential==='function' && typeof native.setMapCredential==='function') {
+        const value=native.getMapCredential(key);
+        if(value===null) { credentialLoadError=true;return ''; }
+        const legacy=localStorage.getItem(key);
+        if(legacy && !value) {
+          if(!native.setMapCredential(key,legacy)) throw Error('Credential migration failed; existing credential retained.');
+          localStorage.removeItem(key);return legacy;
+        }
+        if(legacy) localStorage.removeItem(key);
+        return value || '';
+      }
+      return localStorage.getItem(key) || '';
     }
-    pins.forEach(p => { if (!Array.isArray(p.tags)) p.tags = []; });
-
-    let serviceHours = parseFloat(localStorage.getItem(STORAGE_HOURS_KEY) || '0');
-    let gmapsApiKey = localStorage.getItem(STORAGE_GMAPS_KEY) || '';
-    let engine = 'leaflet';
-    let mapView = ['hybrid','satellite','street'].includes(localStorage.getItem(STORAGE_VIEW_KEY)) ? localStorage.getItem(STORAGE_VIEW_KEY) : 'hybrid';
+    function writeMapCredential(key,value) {
+      const native=window.AndroidBridge;
+      if(native && typeof native.setMapCredential==='function') {
+        if(!native.setMapCredential(key,value)) throw Error('Could not save device credential.');
+        localStorage.removeItem(key);
+      } else if(value) localStorage.setItem(key,value); else localStorage.removeItem(key);
+    }
+    let gmapsApiKey = readMapCredential(STORAGE_GMAPS_KEY);
+    let arcgisApiKey = readMapCredential(STORAGE_ARCGIS_KEY);
+    let cartoApiKey = readMapCredential(STORAGE_CARTO_KEY);
+    let prefs;
+    try {prefs=Core.normalizeSettings(JSON.parse(localStorage.getItem(STORAGE_PREFS_KEY)||'null') || {provider:gmapsApiKey?'google':'arcgis',view:localStorage.getItem(STORAGE_VIEW_KEY)||'hybrid'});}
+    catch {prefs=Core.normalizeSettings(null);}
+    let engine = 'leaflet', activeProvider='arcgis', mapView=prefs.view;
     let startupLocationCancelled = false;
-    let locationRequest = 0;
-    let selectedPinId = null;
+    let locationRequest = 0, providerRequest=0;
+    let selectedPinId = null, moveState=null;
     let activeIconFilter = 'ALL';
-    let showLabels = true;
-    let showHouseNumbers = true;
+    let showLabels = prefs.showLabels, showHouseNumbers=prefs.showHouseNumbers;
+    let lMap = null, lRoadLayer = null, lSatLayer = null, lStreetLabelLayer = null, lMarkers = Object.create(null), lHouseNumberLayer = null, houseNumFetchTimeout = null;
+    let gMap = null, gMarkers = Object.create(null), gHouseMarkers=[], gGeocoder = null, gAutocompleteService = null, gPlacesService = null;
+    let houseFetchSequence=0, houseAbort=null;
+    let regionalRoadMode=false,regionalRoadLayer=null,regionalTimer=null,regionalAbort=null,regionalSequence=0;
+    let layerGeneration=0, fallbackStage=0, tileRetryTimer=null, tileRetried=new Set(), googleLoadedKey=null, googleLoadingKey=null, googleTimeout=null;
+    let lastMapCenter=null, stagedBackup=null, backupValidateOnly=false;
 
-    let lMap = null, lRoadLayer = null, lSatLayer = null, lStreetLabelLayer = null, lMarkers = {}, lHouseNumberLayer = null, houseNumFetchTimeout = null;
-    let gMap = null, gMarkers = {}, gGeocoder = null, gAutocompleteService = null, gPlacesService = null;
+    function persistPrefs() {
+      prefs=Core.normalizeSettings({...prefs,view:mapView,showLabels,showHouseNumbers});
+      localStorage.setItem(STORAGE_PREFS_KEY,JSON.stringify(prefs));
+      localStorage.setItem(STORAGE_VIEW_KEY,mapView);
+      document.documentElement.style.setProperty('--house-number-font',prefs.houseFont+'px');
+      document.documentElement.style.setProperty('--street-font',prefs.streetFont+'px');
+      document.documentElement.classList.toggle('low-contrast',!prefs.highContrast);
+    }
 
     let bulkCandidates = [];
     let bulkSelectedIcon = '🚪';
@@ -499,15 +625,18 @@
     let pasteSelectedColor = '#0284c7';
 
     window.addEventListener('DOMContentLoaded', () => {
+      if(dataLoadError){alert('Saved records could not be read safely. No data was changed. Do not clear app storage. Contact support or recover from a backup.');return;}
       initUIControls();
-      if (materializeKnownDncPins()) localStorage.setItem(STORAGE_PINS_KEY,JSON.stringify(pins));
-      applyProtectedDoNotCalls();
-      renderSidebar();
+      if(credentialLoadError)showToast('Device provider credentials could not be read. Existing credentials were retained; reconfigure provider access if needed.');
+      localStorage.setItem(STORAGE_INIT_KEY,'true');
+      materializeKnownDncPins();
+      savePins();
       const initial = initialMapView();
-      initLeafletMap(initial.center, initial.zoom);
-      document.getElementById('map-view').value = mapView;
-      if (gmapsApiKey) loadGoogleMaps(gmapsApiKey);
-      locateUser(true);
+      lastMapCenter={lat:initial.center[0],lng:initial.center[1],zoom:initial.zoom};
+      persistPrefs();
+      activateProvider(prefs.provider);
+      if(!localStorage.getItem(STORAGE_CENTER_KEY))locateUser(true);
+      window.addEventListener('online',()=>{showToast('Connection restored. Reloading preferred map.');activateProvider(prefs.provider);});
     });
 
     function initialMapView() {
@@ -517,7 +646,7 @@
           return {center:[view.lat,view.lng],zoom:Math.max(2,Math.min(21,view.zoom))};
       } catch {}
       const pin = pins.find(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
-      return {center:pin ? [pin.lat,pin.lng] : [39.7684,-86.1581],zoom:16};
+      return {center:pin ? [pin.lat,pin.lng] : [39.7684,-86.1581],zoom:prefs.defaultZoom};
     }
 
     function locateUser(startup = false) {
@@ -534,20 +663,112 @@
       }, {enableHighAccuracy:true, timeout:10000, maximumAge:60000});
     }
 
+    function currentMapCenter() {
+      if(engine==='google'&&gMap&&gMap.getCenter()){const c=gMap.getCenter();return {lat:c.lat(),lng:c.lng(),zoom:gMap.getZoom()};}
+      if(lMap){const c=lMap.getCenter();return {lat:c.lat,lng:c.lng,zoom:lMap.getZoom()};}
+      return lastMapCenter;
+    }
+    function storeMapCenter(){
+      const c=Core.normalizeCenter(currentMapCenter());if(c){lastMapCenter=c;localStorage.setItem(STORAGE_CENTER_KEY,JSON.stringify(c));}
+    }
+    function updateMapControls(message=''){
+      const name={arcgis:'ArcGIS',indiana:'ArcGIS + Indiana GIS',carto:'ArcGIS + CARTO',google:'Google Maps',osm:'OpenStreetMap'}[activeProvider]||'Map';
+      document.getElementById('map-provider-status').textContent=message||name+(activeProvider!==prefs.provider?' (fallback)':'');
+      const select=document.getElementById('map-view');
+      select.value=activeProvider==='osm'?'street':mapView;
+      select.disabled=activeProvider==='osm';
+      const labels=document.getElementById('btn-toggle-labels');
+      labels.disabled=mapView!=='hybrid'||activeProvider==='osm';
+      labels.title=labels.disabled?'Street-map labels are built in; switch to Hybrid to toggle labels.':'Toggle street labels';
+      labels.textContent='Streets: '+(mapView==='street'||activeProvider==='osm'?'BUILT-IN':mapView==='satellite'?'OFF':showLabels?'ON':'OFF');
+      document.getElementById('btn-toggle-numbers').textContent='# Num: '+(showHouseNumbers?'ON':'OFF');
+    }
     function applyMapView() {
-      localStorage.setItem(STORAGE_VIEW_KEY, mapView);
-      const labelsButton = document.getElementById('btn-toggle-labels');
-      labelsButton.disabled = mapView !== 'hybrid' || engine !== 'leaflet';
-      labelsButton.title = labelsButton.disabled ? 'Use Satellite + streets to toggle the ArcGIS street overlay' : 'Toggle street labels';
+      persistPrefs();
+      updateMapControls();
       if (engine === 'google' && gMap) {
-        gMap.setMapTypeId({hybrid:'hybrid',satellite:'satellite',street:'roadmap'}[mapView]);
+        gMap.setMapTypeId(mapView==='street'?'roadmap':mapView==='hybrid'&&showLabels?'hybrid':'satellite');
         gMap.setTilt(0);
+      } else if(lMap) buildLeafletLayers();
+      scheduleHouseNumbersFetch();
+    }
+    function activateProvider(provider, preserveCenter=true){
+      const center=preserveCenter?currentMapCenter():lastMapCenter;
+      if(center)lastMapCenter=center;
+      ++providerRequest;
+      clearTimeout(googleTimeout);
+      cancelRelocation(false);
+      clearHouseNumbers();clearRegionalRoads();
+      fallbackStage=0;tileRetried.clear();clearTimeout(tileRetryTimer);
+      activeProvider=provider;
+      if(provider==='google'&&!gmapsApiKey){showToast('Google Maps requires an API key. Using ArcGIS.');activeProvider='arcgis';}
+      if(provider==='carto'&&!cartoApiKey){showToast('CARTO requires an API key. Using ArcGIS.');activeProvider='arcgis';}
+      if(activeProvider==='google') { loadGoogleMaps(gmapsApiKey,providerRequest);return; }
+      const c=lastMapCenter||{lat:39.7684,lng:-86.1581,zoom:prefs.defaultZoom};
+      initLeafletMap([c.lat,c.lng],c.zoom);
+    }
+    function retryOrFallback(kind,generation) {
+      if(generation!==layerGeneration||!lMap||engine!=='leaflet')return;
+      if(!navigator.onLine){updateMapControls('Offline — map data unavailable');return;}
+      const retryKey=activeProvider+':'+fallbackStage+':'+kind;
+      if(!tileRetried.has(retryKey)){
+        tileRetried.add(retryKey);clearTimeout(tileRetryTimer);
+        updateMapControls('Map data temporarily unavailable — retrying');
+        tileRetryTimer=setTimeout(()=>{if(generation===layerGeneration&&engine==='leaflet')buildLeafletLayers();},1000);
         return;
       }
-      if (!lMap) return;
-      [lSatLayer, lRoadLayer, lStreetLabelLayer].forEach(layer => { if (layer && lMap.hasLayer(layer)) lMap.removeLayer(layer); });
-      (mapView === 'street' ? lRoadLayer : lSatLayer).addTo(lMap);
-      if (mapView === 'hybrid' && showLabels) lStreetLabelLayer.addTo(lMap);
+      if(!prefs.autoFallback){updateMapControls('Map tiles unavailable — check credentials/network');showToast('Map tiles unavailable. Check provider access.');return;}
+      if(activeProvider==='arcgis'&&fallbackStage===0&&kind==='labels'&&cartoApiKey){
+        activeProvider='carto';fallbackStage=1;buildLeafletLayers();updateMapControls('ArcGIS labels unavailable — CARTO fallback');showToast('ArcGIS labels failed. Trying configured CARTO labels.');return;
+      }
+      if(['arcgis','indiana'].includes(activeProvider)&&regionalRoadMode&&fallbackStage===0&&kind==='labels'){
+        fallbackStage=1;buildLeafletLayers();showToast('Indiana road data unavailable. Trying legacy Esri street labels.');return;
+      }
+      if(activeProvider!=='osm'&&fallbackStage<2){
+        activeProvider='osm';fallbackStage=2;buildLeafletLayers();updateMapControls('Street map fallback — satellite/labels unavailable');showToast('Map provider failed. Showing OpenStreetMap instead.');return;
+      }
+      updateMapControls('Map tiles unavailable — check internet');
+    }
+    function watchTileLayer(layer,kind,generation){
+      let failed=0,succeeded=0,reported=false;
+      layer.on('loading',()=>{failed=0;succeeded=0;reported=false;});
+      layer.on('tileload',()=>{succeeded++;});
+      layer.on('tileerror',()=>{failed++;});
+      layer.on('load',()=>{
+        if(failed>0&&succeeded===0&&!reported){
+          reported=true;
+          // Leaflet finishes _tileReady after firing load; removing a layer synchronously
+          // from this event can null its map reference mid-handler.
+          setTimeout(()=>retryOrFallback(kind,generation),0);
+        }else if(failed&&generation===layerGeneration){updateMapControls('Some map tiles unavailable');}
+      });
+      return layer;
+    }
+    function buildLeafletLayers(){
+      if(!lMap)return;
+      clearTimeout(tileRetryTimer);const generation=++layerGeneration;
+      clearRegionalRoads();regionalRoadMode=wantsRegionalRoads();
+      [lSatLayer,lRoadLayer,lStreetLabelLayer].forEach(layer=>{if(layer&&lMap.hasLayer(layer))lMap.removeLayer(layer);});
+      const urls=Core.layerURLs(arcgisApiKey,cartoApiKey);
+      const streetOnly=activeProvider==='osm'||mapView==='street';
+      const roadCredits='&copy; <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, OpenStreetMap contributors';
+      const osmCredits='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+      if(streetOnly){
+        const roadURL=activeProvider==='osm'?urls.osm:(urls.arcgisRoad||urls.legacyRoad);
+        lRoadLayer=watchTileLayer(L.tileLayer(roadURL,{maxNativeZoom:19,maxZoom:21,attribution:activeProvider==='osm'?osmCredits:roadCredits}), 'base',generation).addTo(lMap);
+      }else{
+        lSatLayer=watchTileLayer(L.tileLayer(urls.imagery,{maxNativeZoom:19,maxZoom:21,attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics, GIS User Community'}),'base',generation).addTo(lMap);
+        if(regionalRoadMode){
+          updateMapControls('ArcGIS satellite + Indiana GIS streets');
+          scheduleRegionalRoads();
+        }else if(mapView==='hybrid'&&showLabels){
+          const carto=activeProvider==='carto'&&urls.cartoLabels;
+          const modern=!!urls.arcgisLabels&&!carto;
+          const labelURL=carto||urls.arcgisLabels||urls.legacyLabels;
+          lStreetLabelLayer=watchTileLayer(L.tileLayer(labelURL,{pane:'streetLabels',maxNativeZoom:carto||modern?20:19,maxZoom:21,subdomains:'abcd',className:'street-labels-tile',attribution:carto?osmCredits+' &copy; <a href="https://carto.com/attributions">CARTO</a>':roadCredits}), 'labels',generation).addTo(lMap);
+          updateMapControls(!carto&&!modern?'ArcGIS hybrid — legacy labels (key recommended)':'');
+        }
+      }
     }
 
     function showToast(msg) {
@@ -560,6 +781,7 @@
 
     function savePins() {
       applyProtectedDoNotCalls();
+      pins.forEach(p=>{p.positionLocked=true;});
       localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(pins));
       renderSidebar();
     }
@@ -570,24 +792,25 @@
       return !(east < -88.1 || west > -84.78 || north < 37.77 || south > 41.77);
     }
 
-    async function queryFreeAddressPoints(south, west, north, east, maxResults = 350) {
+    async function queryFreeAddressPoints(south, west, north, east, maxResults = 350, signal) {
       const results = [];
       if (isInsideIndianaBounds(south, west, north, east)) {
         try {
           const geometry = JSON.stringify({ xmin: west, ymin: south, xmax: east, ymax: north, spatialReference: { wkid: 4326 } });
           const params = new URLSearchParams({
-            where: '1=1', geometry, geometryType: 'esriGeometryEnvelope', inSR: '4326',
-            spatialRel: 'esriSpatialRelIntersects', outFields: '*', returnGeometry: 'true',
+            where: 'add_number IS NOT NULL', geometry, geometryType: 'esriGeometryEnvelope', inSR: '4326',
+            spatialRel: 'esriSpatialRelIntersects', outFields: 'addnum_pre,add_number,addnum_suf,st_premod,st_predir,st_pretyp,st_presep,st_name,st_postyp,st_posdir,st_posmod,post_comm,inc_muni,uninc_comm,state,post_code,unit_type,unit_id,placement', returnGeometry: 'true',
             outSR: '4326', resultRecordCount: String(maxResults), f: 'json'
           });
-          const res = await fetch(`${INDIANA_GIS_URL}?${params.toString()}`);
+          const res = await fetch(`${INDIANA_GIS_URL}?${params.toString()}`, {signal});
+          if (!res.ok) throw Error('Address points unavailable');
           const data = await res.json();
           if (data && Array.isArray(data.features)) {
             data.features.forEach(feat => {
               const a = feat.attributes || {};
               const geom = feat.geometry || {};
               const lat = geom.y, lng = geom.x;
-              if (!lat || !lng) return;
+              if (!Core.goodCoordinates(lat,lng)) return;
               const getAttr = (...keys) => {
                 for (const k of keys) {
                   for (const actualKey of Object.keys(a)) {
@@ -598,25 +821,26 @@
                 }
                 return '';
               };
-              const houseNum = getAttr('add_number', 'house_num', 'housenumber', 'addr_num', 'st_num', 'address_number');
+              const number=getAttr('add_number','house_num','housenumber','addr_num','st_num','address_number');
+              const houseNum=[getAttr('addnum_pre'),number,getAttr('addnum_suf')].filter(Boolean).join(' ');
               const preDir = getAttr('st_predir', 'predir', 'pre_dir');
               const stName = getAttr('st_name', 'streetname', 'street_name', 'road_name');
               const stType = getAttr('st_postyp', 'st_type', 'posttype', 'suffix');
               const postDir = getAttr('st_posdir', 'postdir', 'post_dir');
-              const city = getAttr('post_comm', 'inc_muni', 'city', 'muni');
+              const city = getAttr('post_comm', 'inc_muni','uninc_comm', 'city', 'muni');
               const state = getAttr('state') || 'IN';
               const zip = getAttr('post_code', 'zip', 'zipcode');
               const fullRaw = getAttr('full_addr', 'fulladdress', 'address', 'site_add');
 
-              const streetLine = [houseNum, preDir, stName, stType, postDir].filter(Boolean).join(' ');
-              const fullAddress = fullRaw || [streetLine, city, `${state} ${zip}`.trim()].filter(Boolean).join(', ');
+              const streetLine = [houseNum,getAttr('st_premod'),preDir,getAttr('st_pretyp'),getAttr('st_presep'),stName,stType,postDir,getAttr('st_posmod'),getAttr('unit_type'),getAttr('unit_id')].filter(Boolean).join(' ');
+              const fullAddress = (number&&stName?[streetLine,city,`${state} ${zip}`.trim()].filter(Boolean).join(', '):fullRaw);
               const displayNum = houseNum || (fullAddress.match(/^\d+[A-Za-z0-9-]*/) || [''])[0];
-              if (displayNum || fullAddress) {
+              if (displayNum && /^\d/.test(displayNum) && isIndividualAddress(fullAddress)) {
                 results.push({
-                  houseNumber: displayNum || fullAddress.split(' ')[0],
+                  houseNumber: displayNum,
                   shortTitle: streetLine || fullAddress.split(',')[0],
                   fullAddress: fullAddress || `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
-                  lat, lng, source: 'GIS'
+                  lat, lng, source: 'GIS', locationQuality: 'authoritative-address-point', placement:getAttr('placement')
                 });
               }
             });
@@ -624,11 +848,12 @@
         } catch (err) {}
       }
 
+      if (signal&&signal.aborted)return [];
       if (!results.length) {
         try {
           const bbox = `${south},${west},${north},${east}`;
           const query = `[out:json][timeout:10];(node["addr:housenumber"](${bbox});way["addr:housenumber"](${bbox}););out center ${maxResults};`;
-          const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(query) });
+          const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(query), signal });
           const data = await res.json();
           (data.elements || []).forEach(el => {
             const lat = el.lat || (el.center && el.center.lat);
@@ -637,9 +862,9 @@
             const num = tags['addr:housenumber'] || '';
             const street = tags['addr:street'] || '';
             const city = tags['addr:city'] || '';
-            if (lat && lng && num) {
+            if (Core.goodCoordinates(lat,lng) && num && /^\d/.test(num) && street) {
               const streetLine = `${num} ${street}`.trim();
-              results.push({ houseNumber: num, shortTitle: streetLine, fullAddress: [streetLine, city].filter(Boolean).join(', '), lat, lng, source: 'Map' });
+              results.push({ houseNumber: num, shortTitle: streetLine, fullAddress: [streetLine, city].filter(Boolean).join(', '), lat, lng, source: 'Map', locationQuality: el.type==='way'?'approximate-building-center':'community-address-point' });
             }
           });
         } catch (e) {}
@@ -647,104 +872,197 @@
       return results;
     }
 
+    const regionalCredit='Street names: <a href="https://gisdata.in.gov/">Indiana GIS / local governments</a>';
+    function wantsRegionalRoads(){
+      if(!lMap||!['arcgis','indiana'].includes(activeProvider)||(activeProvider==='arcgis'&&arcgisApiKey)||mapView!=='hybrid'||!showLabels||fallbackStage!==0||lMap.getZoom()<14)return false;
+      const b=lMap.getBounds();
+      return isInsideIndianaBounds(b.getSouth(),b.getWest(),b.getNorth(),b.getEast())&&b.getNorth()-b.getSouth()<0.18&&b.getEast()-b.getWest()<0.24;
+    }
+    function clearRegionalRoads(){
+      ++regionalSequence;clearTimeout(regionalTimer);
+      if(regionalAbort){regionalAbort.abort();regionalAbort=null;}
+      if(regionalRoadLayer)regionalRoadLayer.clearLayers();
+      if(lMap&&regionalRoadMode)lMap.attributionControl.removeAttribution(regionalCredit);
+    }
+    function scheduleRegionalRoads(){
+      clearRegionalRoads();
+      if(!regionalRoadMode||engine!=='leaflet'||!wantsRegionalRoads())return;
+      const seq=regionalSequence;
+      regionalTimer=setTimeout(()=>void fetchRegionalRoads(seq),700);
+    }
+    async function fetchRegionalRoads(seq){
+      if(seq!==regionalSequence||!regionalRoadMode||!wantsRegionalRoads())return;
+      const b=lMap.getBounds(),gen=layerGeneration,abort=typeof AbortController==='function'?new AbortController():null;
+      regionalAbort=abort;
+      const params=new URLSearchParams({where:'st_name IS NOT NULL',geometry:JSON.stringify({xmin:b.getWest(),ymin:b.getSouth(),xmax:b.getEast(),ymax:b.getNorth(),spatialReference:{wkid:4326}}),geometryType:'esriGeometryEnvelope',inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'st_premod,st_predir,st_pretyp,st_presep,st_name,st_postyp,st_posdir,st_posmod',returnGeometry:'true',outSR:'4326',resultRecordCount:'1500',maxAllowableOffset:'0.000005',f:'json'});
+      try{
+        const response=await fetch(INDIANA_ROADS_URL+'?'+params.toString(),abort?{signal:abort.signal}:{});
+        if(!response.ok)throw Error('Road data unavailable');
+        const data=await response.json();
+        if(!Array.isArray(data.features)||data.error)throw Error('Road data unavailable');
+        if(seq!==regionalSequence||!regionalRoadMode||engine!=='leaflet')return;
+        regionalAbort=null;
+        const candidates=[];
+        for(const feature of data.features){
+          const attr=feature.attributes||{},name=['st_premod','st_predir','st_pretyp','st_presep','st_name','st_postyp','st_posdir','st_posmod'].map(k=>typeof attr[k]==='string'?attr[k].trim():'').filter(Boolean).join(' ');
+          if(!attr.st_name||!name)continue;
+          for(const path of (feature.geometry&&feature.geometry.paths||[])){
+            const coords=path.filter(c=>Array.isArray(c)&&Core.goodCoordinates(c[1],c[0])).map(c=>[c[1],c[0]]);
+            if(coords.length<2)continue;
+            if(prefs.roadOutlines)L.polyline(coords,{pane:'regionalRoads',interactive:false,color:'#fff',weight:2,opacity:0.42}).addTo(regionalRoadLayer);
+            let best=null;
+            for(let i=1;i<coords.length;i++){
+              const a=lMap.latLngToContainerPoint(coords[i-1]),z=lMap.latLngToContainerPoint(coords[i]);
+              const center=L.point((a.x+z.x)/2,(a.y+z.y)/2),size=lMap.getSize(),length=a.distanceTo(z);
+              if(center.x<30||center.x>size.x-30||center.y<30||center.y>size.y-30)continue;
+              if(!best||length>best.length){let angle=Math.atan2(z.y-a.y,z.x-a.x)*180/Math.PI;if(angle>90)angle-=180;if(angle< -90)angle+=180;best={name,center,length,angle};}
+            }
+            if(best&&best.length>=14)candidates.push(best);
+          }
+        }
+        candidates.sort((a,b)=>b.length-a.length);
+        const placed=[];
+        for(const c of candidates){
+          const width=Math.min(240,Math.max(45,c.name.length*prefs.streetFont*0.6));
+          if(placed.some(p=>(p.name===c.name&&p.center.distanceTo(c.center)<180)||(Math.abs(p.center.x-c.center.x)<(p.width+width)/2+10&&Math.abs(p.center.y-c.center.y)<26)))continue;
+          const html='<div class="indiana-road-label" style="transform:translate(-50%,-50%) rotate('+c.angle.toFixed(1)+'deg)">'+escapeHtml(c.name)+'</div>';
+          L.marker(lMap.containerPointToLatLng(c.center),{pane:'streetLabels',icon:L.divIcon({className:'',html,iconSize:[0,0]}),interactive:false,keyboard:false}).addTo(regionalRoadLayer);
+          placed.push({...c,width});if(placed.length>=160)break;
+        }
+        lMap.attributionControl.addAttribution(regionalCredit);
+        if(!data.features.length){updateMapControls('No Indiana road data in this view');return;}
+        updateMapControls('ArcGIS satellite + Indiana GIS streets'+(data.exceededTransferLimit?' (zoom in for more)':''));
+      }catch(e){if(seq!==regionalSequence||abort&&abort.signal.aborted)return;regionalAbort=null;retryOrFallback('labels',gen);}
+    }
+
     function initLeafletMap(center = [39.7684, -86.1581], zoom = 16) {
       engine = 'leaflet';
       document.getElementById('google-map').classList.add('hidden');
       document.getElementById('leaflet-map').classList.remove('hidden');
-
+      gHouseMarkers.forEach(m=>m.setMap(null));gHouseMarkers=[];
       if (!lMap) {
         lMap = L.map('leaflet-map', { zoomControl: false, attributionControl: true, maxZoom: 21 }).setView(center, zoom);
-        lSatLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-          maxNativeZoom: 19, maxZoom: 21, attribution: 'Imagery &copy; Esri'
-        }).addTo(lMap);
-
-        lRoadLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-          maxNativeZoom: 19, maxZoom: 21, attribution: 'Street map &copy; Esri, HERE, Garmin, OpenStreetMap contributors'
-        });
-        lStreetLabelLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
-          maxNativeZoom: 19, maxZoom: 21, className: 'street-labels-tile', attribution: 'Roads &copy; Esri, HERE, Garmin, OpenStreetMap contributors'
-        }).addTo(lMap);
-
+        lMap.createPane('streetLabels').style.zIndex=450;
+        lMap.getPane('streetLabels').style.pointerEvents='none';
+        lMap.createPane('houseNumbers').style.zIndex=550;
+        lMap.createPane('regionalRoads').style.zIndex=435;lMap.getPane('regionalRoads').style.pointerEvents='none';
+        regionalRoadLayer=L.layerGroup().addTo(lMap);
         lMap.attributionControl.setPosition('bottomleft');
-        let lastStreetLabelError = 0;
-        lStreetLabelLayer.on('tileerror', () => {
-          if (showLabels && Date.now() - lastStreetLabelError > 15000) {
-            lastStreetLabelError = Date.now();
-            showToast('Street names could not load. Check your internet connection.');
-          }
-        });
         lHouseNumberLayer = L.layerGroup().addTo(lMap);
-
-        lMap.on('click', async (e) => await handleMapClick(e.latlng.lat, e.latlng.lng));
+        lMap.on('click', e => {if(engine==='leaflet')void handleMapClick(e.latlng.lat,e.latlng.lng);});
         lMap.on('dragstart', () => { startupLocationCancelled = true; });
+        lMap.on('movestart zoomstart',()=>{if(engine==='leaflet'){clearHouseNumbers();clearRegionalRoads();}});
         lMap.on('moveend zoomend', () => {
-          const center = lMap.getCenter();
-          localStorage.setItem(STORAGE_CENTER_KEY, JSON.stringify({lat:center.lat,lng:center.lng,zoom:lMap.getZoom()}));
+          if(engine!=='leaflet')return;
+          storeMapCenter();
           document.getElementById('zoom-level-indicator').textContent = 'z' + lMap.getZoom();
           scheduleHouseNumbersFetch();
+          if(wantsRegionalRoads()!==regionalRoadMode)buildLeafletLayers();else if(regionalRoadMode)scheduleRegionalRoads();
         });
-      }
-      applyMapView();
+      } else lMap.setView(center,zoom,{animate:false});
       lMap.invalidateSize();
+      applyMapView();
       document.getElementById('zoom-level-indicator').textContent = 'z' + lMap.getZoom();
       syncAllMarkers();
-      scheduleHouseNumbersFetch();
     }
 
-    function scheduleHouseNumbersFetch() {
-      if (engine !== 'leaflet' || !lMap) return;
+    function clearHouseNumbers(){
+      ++houseFetchSequence;
       clearTimeout(houseNumFetchTimeout);
-      if (!showHouseNumbers || lMap.getZoom() < 17) {
-        lHouseNumberLayer.clearLayers();
-        return;
-      }
-      houseNumFetchTimeout = setTimeout(fetchViewportHouseNumbers, 350);
+      if(houseAbort){houseAbort.abort();houseAbort=null;}
+      if(lHouseNumberLayer)lHouseNumberLayer.clearLayers();
+      gHouseMarkers.forEach(m=>m.setMap(null));gHouseMarkers=[];
     }
-
-    async function fetchViewportHouseNumbers() {
-      if (engine !== 'leaflet' || !lMap || lMap.getZoom() < 17 || !showHouseNumbers) return;
-      const b = lMap.getBounds();
-      const points = await queryFreeAddressPoints(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), 350);
-      lHouseNumberLayer.clearLayers();
-      points.forEach(pt => {
-        const icon = L.divIcon({ className: '', html: `<div class="house-num-label">${escapeHtml(pt.houseNumber)}</div>`, iconSize: null });
-        L.marker([pt.lat, pt.lng], { icon, interactive: false }).addTo(lHouseNumberLayer);
+    function scheduleHouseNumbersFetch() {
+      clearHouseNumbers();
+      const map=engine==='google'?gMap:lMap;
+      if(!map||!showHouseNumbers||map.getZoom()<17)return;
+      const seq=houseFetchSequence;
+      houseNumFetchTimeout=setTimeout(()=>{if(seq===houseFetchSequence)void fetchViewportHouseNumbers(seq);},650);
+    }
+    async function fetchViewportHouseNumbers(seq) {
+      const map=engine==='google'?gMap:lMap, provider=engine;
+      if (!map||map.getZoom()<17||!showHouseNumbers||seq!==houseFetchSequence) return;
+      const b=map.getBounds();if(!b)return;
+      const sw=b.getSouthWest(),ne=b.getNorthEast();
+      const south=provider==='google'?sw.lat():sw.lat,west=provider==='google'?sw.lng():sw.lng;
+      const north=provider==='google'?ne.lat():ne.lat,east=provider==='google'?ne.lng():ne.lng;
+      if(east<west||north-south>0.12||east-west>0.18)return;
+      const abort=typeof AbortController==='function'?new AbortController():null;houseAbort=abort;
+      const points=await queryFreeAddressPoints(south,west,north,east,350,abort?abort.signal:undefined);
+      if(seq!==houseFetchSequence||engine!==provider||!showHouseNumbers)return;
+      houseAbort=null;
+      const seen=new Set(),labelBoxes=[];
+      points.forEach(pt=>{
+        if(!Core.goodCoordinates(pt.lat,pt.lng)||!pt.houseNumber||!isIndividualAddress(pt.fullAddress))return;
+        const k=Core.propertyKey({address:pt.fullAddress});if(!k||seen.has(k))return;seen.add(k);
+        if(prefs.showMarkers&&Core.locateExisting(pins,{address:pt.fullAddress}))return;
+        const estimated=pt.locationQuality!=='authoritative-address-point';
+        const caption=(estimated?'~':'')+pt.houseNumber;
+        let pixel;
+        if(provider==='leaflet') pixel=lMap.latLngToContainerPoint([pt.lat,pt.lng]);
+        else if(gMap && gMap.getProjection()) {
+          const point=gMap.getProjection().fromLatLngToPoint(new google.maps.LatLng(pt.lat,pt.lng)), scale=2**gMap.getZoom();
+          pixel={x:point.x*scale,y:point.y*scale};
+        }
+        const box=pixel&&{x:pixel.x,y:pixel.y,width:caption.length*prefs.houseFont*.72+12,height:prefs.houseFont*1.2+8};
+        if(box&&!Core.placeLabel(labelBoxes,box))return;
+        if(provider==='leaflet'){
+          const icon=L.divIcon({className:'',html:'<div class="house-num-label '+(estimated?'estimated':'')+'" title="'+escapeHtml(pt.source+' • '+pt.locationQuality)+'">'+escapeHtml(caption)+'</div>',iconSize:null});
+          const marker=L.marker([pt.lat,pt.lng],{icon,pane:'houseNumbers',interactive:true,riseOnHover:true,keyboard:true,title:pt.fullAddress});
+          marker.on('click',e=>{L.DomEvent.stopPropagation(e);if(!moveState)void createOrOpenProperty(pt);});
+          marker.addTo(lHouseNumberLayer);
+        }else if(gMap){
+          const marker=new google.maps.Marker({position:{lat:pt.lat,lng:pt.lng},map:gMap,draggable:false,title:pt.fullAddress+' ('+pt.locationQuality+')',label:{text:caption,color:'#fef08a',fontSize:prefs.houseFont+'px',fontWeight:'bold'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:10,fillColor:'#0f172a',fillOpacity:0.92,strokeColor:'#fef08a',strokeWeight:1},zIndex:1});
+          marker.addListener('click',()=>{if(!moveState)void createOrOpenProperty(pt);});gHouseMarkers.push(marker);
+        }
       });
     }
 
-    function loadGoogleMaps(apiKey) {
-      if (window.google && window.google.maps) { initGoogleMap(); return; }
-      const existing = document.getElementById('gmaps-script');
-      if (existing) existing.remove();
-      const script = document.createElement('script');
-      script.id = 'gmaps-script';
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&callback=initGoogleMap`;
-      script.async = true;
-      script.onerror = () => { showToast('Switched to default satellite map'); initLeafletMap(); };
+    function googleFailed(request,message){
+      if(request!==providerRequest||activeProvider!=='google')return;
+      clearTimeout(googleTimeout);googleLoadingKey=null;
+      if(!prefs.autoFallback){updateMapControls('Google Maps unavailable — check settings');showToast(message+' Automatic fallback is disabled.');return;}
+      showToast(message+' Using ArcGIS instead.');
+      activeProvider='arcgis';
+      const c=lastMapCenter||{lat:39.7684,lng:-86.1581,zoom:16};
+      initLeafletMap([c.lat,c.lng],c.zoom);
+      updateMapControls('Google unavailable — ArcGIS fallback');
+    }
+    function loadGoogleMaps(apiKey,request=providerRequest) {
+      if(window.google&&window.google.maps&&googleLoadedKey===apiKey){initGoogleMap(request);return;}
+      if(googleLoadedKey&&googleLoadedKey!==apiKey){showToast('Reloading to apply changed Google key');location.reload();return;}
+      if(googleLoadingKey===apiKey){googleTimeout=setTimeout(()=>googleFailed(request,'Google Maps timed out.'),15000);return;}
+      const existing=document.getElementById('gmaps-script');if(existing)existing.remove();
+      googleLoadingKey=apiKey;
+      window.gm_authFailure=()=>googleFailed(providerRequest,'Google Maps authentication failed.');
+      window.mapNotesGoogleReady=()=>{googleLoadedKey=apiKey;googleLoadingKey=null;initGoogleMap(providerRequest);};
+      const script=document.createElement('script');script.id='gmaps-script';
+      script.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(apiKey)+'&libraries=places&callback=mapNotesGoogleReady';
+      script.async=true;script.onerror=()=>{googleLoadingKey=null;googleFailed(providerRequest,'Google Maps could not load.');};
+      googleTimeout=setTimeout(()=>googleFailed(request,'Google Maps timed out.'),15000);
       document.head.appendChild(script);
     }
-
-    window.initGoogleMap = function () {
-      engine = 'google';
-      document.getElementById('leaflet-map').classList.add('hidden');
+    function initGoogleMap(request=providerRequest) {
+      if(request!==providerRequest||activeProvider!=='google')return;
+      clearTimeout(googleTimeout);
+      const c=lastMapCenter||{lat:39.7684,lng:-86.1581,zoom:16};
+      engine='google';document.getElementById('leaflet-map').classList.add('hidden');
       document.getElementById('google-map').classList.remove('hidden');
+      try{
+        if(!gMap){
+          gMap=new google.maps.Map(document.getElementById('google-map'),{center:{lat:c.lat,lng:c.lng},zoom:c.zoom,maxZoom:21,minZoom:2,mapTypeId:'hybrid',tilt:0,disableDefaultUI:true,gestureHandling:'greedy'});
+          try{gGeocoder=new google.maps.Geocoder();}catch{}
+          try{gAutocompleteService=new google.maps.places.AutocompleteService();gPlacesService=new google.maps.places.PlacesService(gMap);}catch{}
+          gMap.addListener('click',e=>{if(engine==='google')void handleMapClick(e.latLng.lat(),e.latLng.lng());});
+          gMap.addListener('dragstart',()=>{startupLocationCancelled=true;clearHouseNumbers();});
+          gMap.addListener('bounds_changed',()=>{if(engine==='google')clearHouseNumbers();});
+          gMap.addListener('idle',()=>{if(engine==='google'){storeMapCenter();document.getElementById('zoom-level-indicator').textContent='z'+gMap.getZoom();scheduleHouseNumbersFetch();}});
+        }else{gMap.setCenter({lat:c.lat,lng:c.lng});gMap.setZoom(c.zoom);}
+        applyMapView();syncAllMarkers();document.getElementById('zoom-level-indicator').textContent='z'+gMap.getZoom();
+      }catch(e){googleFailed(request,'Google Maps initialization failed.');}
+    }
 
-      const startCenter = lMap ? { lat: lMap.getCenter().lat, lng: lMap.getCenter().lng } : { lat: 39.6125, lng: -86.3650 };
-      const startZoom = lMap ? Math.max(lMap.getZoom(), 18) : 19;
-
-      document.getElementById('btn-toggle-labels').disabled = true;
-      gMap = new google.maps.Map(document.getElementById('google-map'), {
-        center: startCenter, zoom: startZoom, mapTypeId: {hybrid:'hybrid',satellite:'satellite',street:'roadmap'}[mapView], tilt: 0, disableDefaultUI: true, gestureHandling: 'greedy'
-      });
-      gGeocoder = new google.maps.Geocoder();
-      gAutocompleteService = new google.maps.places.AutocompleteService();
-      gPlacesService = new google.maps.places.PlacesService(gMap);
-
-      gMap.addListener('click', async (e) => await handleMapClick(e.latLng.lat(), e.latLng.lng()));
-      gMap.addListener('zoom_changed', () => { document.getElementById('zoom-level-indicator').textContent = 'z' + gMap.getZoom(); });
-      document.getElementById('zoom-level-indicator').textContent = 'z' + gMap.getZoom();
-      syncAllMarkers();
-    };
 
     async function reverseGeocode(lat, lng) {
       if (engine === 'google' && gGeocoder) {
@@ -825,13 +1143,21 @@
     function matchesPrivateDnc(pin) { return !!findPrivateDncEntry(pin); }
 
     function isProtectedDnc(pin) { return !!pin && (pin.protectedDoNotCall === true || matchesPrivateDnc(pin)); }
+    function isAnyDnc(pin) {return Core.dnc(pin)||isProtectedDnc(pin);}
+    function recordStatus(pin,icon,color,reason='status change'){
+      if(pin.icon!==icon){
+        if(!Array.isArray(pin.visitHistory))pin.visitHistory=[];
+        pin.visitHistory.push({at:new Date().toISOString(),previousIcon:pin.icon,icon,reason});
+      }
+      pin.icon=icon;if(color)pin.color=color;pin.positionLocked=true;
+    }
 
     function applyProtectedDoNotCalls() {
       pins.forEach(pin => { const entry = findPrivateDncEntry(pin); if (entry) pin.privateDncKey=dncAddressKey(entry); if (entry || pin.protectedDoNotCall === true) {pin.protectedDoNotCall=true;pin.icon='⛔';pin.color='#dc2626';} });
     }
 
     function mergeWithProtectedPins(incoming) {
-      const protectedPins = pins.filter(isProtectedDnc);
+      const protectedPins = pins.filter(isAnyDnc);
       const protectedIds = new Set(protectedPins.map(p=>p.id));
       return [...protectedPins, ...incoming.filter(p=>!protectedIds.has(p.id))];
     }
@@ -841,7 +1167,7 @@
     function fullDncAddress(entry) { return [entry.address,entry.city,[entry.state,entry.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '); }
     function storePrivateDncAddresses() { localStorage.setItem(STORAGE_DNC_KEY,JSON.stringify(privateDncAddresses)); }
 
-    function materializeKnownDncPins(updatePositions = false) {
+    function materializeKnownDncPins() {
       let created = 0;
       privateDncAddresses.forEach(entry => {
         if (!validDncCoordinates(entry)) return;
@@ -854,8 +1180,9 @@
           while (pins.some(p=>p.id===id)) id += '_1';
           pin = {id,title:entry.address,address:fullDncAddress(entry),householder:'',followupDate:'',tags:[],notes:[],lat:entry.lat,lng:entry.lng,icon:'⛔',color:'#dc2626',protectedDoNotCall:true,privateDncKey:key};
           pins.unshift(pin);created++;
-        } else if (updatePositions) { pin.lat=entry.lat;pin.lng=entry.lng; }
-        pin.privateDncKey=key;pin.protectedDoNotCall=true;pin.icon='⛔';pin.color='#dc2626';
+        }
+        // A refreshed geocoder result updates the private lookup entry, never the saved pin.
+        pin.privateDncKey=key;pin.protectedDoNotCall=true;pin.positionLocked=true;pin.icon='⛔';pin.color='#dc2626';
       });
       return created;
     }
@@ -924,7 +1251,7 @@
       const created = materializeKnownDncPins();savePins();syncAllMarkers();
       const entries=privateDncAddresses.filter(entry=>refresh || (!validDncCoordinates(entry)&&!entry.lookedUpAt&&!entry.lookupStatus));
       if (!entries.length) {focusPrivateDncPins();showToast(`${pins.filter(p=>p.privateDncKey).length} Do Not Call pins on map; ${privateDncAddresses.filter(e=>!validDncCoordinates(e)).length} addresses need review. No lookup repeated.`);return;}
-      const message=refresh ? `Refresh ${entries.length} addresses with the U.S. Census geocoder? This sends street address, city, state and ZIP to Census and may move matched pins. Notes and tags stay. Results are approximate. No names or Do Not Call labels are sent.` : `Create pins by looking up ${entries.length} new addresses with the U.S. Census geocoder once? Census receives street address, city, state and ZIP. No names or Do Not Call labels are sent. Results are approximate and saved on this device; reopening or reimporting does not repeat lookups.`;
+      const message=refresh ? `Refresh ${entries.length} addresses with the U.S. Census geocoder? This sends street address, city, state and ZIP to Census and refreshes lookup suggestions only. Existing locked pins, notes and tags stay unchanged. Results are approximate. No names or Do Not Call labels are sent.` : `Create pins by looking up ${entries.length} new addresses with the U.S. Census geocoder once? Census receives street address, city, state and ZIP. No names or Do Not Call labels are sent. Results are approximate and saved on this device; reopening or reimporting does not repeat lookups.`;
       if (!confirm(message)) return;
       dncPinBusy=true;const run=++dncPinRun;updateDncPinSummary();
       let completed=0;
@@ -938,7 +1265,7 @@
           if (result) {Object.assign(entry,result);entry.lookupStatus='matched';delete entry.lastRefreshStatus;}
           else if (validDncCoordinates(entry)) entry.lastRefreshStatus=error?'error':'no_match';
           else entry.lookupStatus=error?'error':'no_match';
-          storePrivateDncAddresses();materializeKnownDncPins(refresh);savePins();syncAllMarkers();completed++;
+          storePrivateDncAddresses();materializeKnownDncPins();savePins();syncAllMarkers();completed++;
           if (run!==dncPinRun) break;
           if (completed<entries.length) await sleep(1100);
         }
@@ -967,69 +1294,83 @@
       return address.trim();
     }
 
-    async function handleMapClick(lat, lng) {
-      showToast('Resolving rooftop address...');
-      const resolvedAddress = await reverseGeocode(lat, lng);
-      const address = confirmIndividualAddress(isIndividualAddress(resolvedAddress) ? resolvedAddress : '');
-      if (!address) return;
-      const shortTitle = address.split(',')[0] || 'Pinned Door';
-      const newPin = {
-        id: 'pin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        title: shortTitle,
-        address,
-        householder: '',
-        followupDate: '',
-        tags: [],
-        lat,
-        lng,
-        icon: '🚪',
-        color: '#475569',
-        notes: []
-      };
-      pins.unshift(newPin);
-      savePins();
-      syncAllMarkers();
-      openDrawer(newPin.id);
+    let addressClickBusy=false, batchPasteBusy=false;
+    async function handleMapClick(lat,lng) {
+      if(!Core.goodCoordinates(lat,lng))return;
+      if(moveState){moveState.draft={lat,lng};syncAllMarkers();return;}
+      if(addressClickBusy)return;
+      addressClickBusy=true;
+      try{
+        showToast('Resolving property address...');
+        const resolvedAddress=await reverseGeocode(lat,lng);
+        await createOrOpenProperty({lat,lng,fullAddress:resolvedAddress,source:'Manual',locationQuality:'user-selected-map-position'});
+      }finally{addressClickBusy=false;}
     }
-
+    async function createOrOpenProperty(pt){
+      if(!Core.goodCoordinates(pt.lat,pt.lng))return;
+      const initial=Core.locateExisting(pins,{address:pt.fullAddress});
+      if(initial){openDrawer(initial.id);return;}
+      const address=confirmIndividualAddress(isIndividualAddress(pt.fullAddress)?pt.fullAddress:'');
+      if(!address)return;
+      const existing=Core.locateExisting(pins,{address});
+      if(existing){openDrawer(existing.id);return;}
+      const newPin={id:'pin_'+Date.now()+'_'+Math.random().toString(36).slice(2,10),title:address.split(',')[0]||'Pinned property',address,householder:'',followupDate:'',tags:[],lat:pt.lat,lng:pt.lng,positionLocked:true,positionUpdatedAt:new Date().toISOString(),locationQuality:pt.locationQuality||'user-selected-map-position',icon:'🚪',color:'#475569',notes:[],visitHistory:[]};
+      pins.unshift(newPin);savePins();syncAllMarkers();scheduleHouseNumbersFetch();openDrawer(newPin.id);
+      showToast('Saved property — position locked');
+    }
+    function beginRelocation(){
+      const pin=pins.find(p=>p.id===selectedPinId);if(!pin||moveState)return;
+      if(!confirm((isAnyDnc(pin)?'This is a Do Not Call property. ':'')+'Unlock this pin temporarily to correct its location?'))return;
+      moveState={id:pin.id,draft:{lat:pin.lat,lng:pin.lng}};
+      document.getElementById('right-drawer').classList.add('hidden');
+      document.getElementById('relocate-bar').classList.remove('hidden');
+      syncAllMarkers();
+    }
+    function cancelRelocation(reopen=true){
+      if(!moveState)return;
+      const id=moveState.id;moveState=null;
+      document.getElementById('relocate-bar').classList.add('hidden');
+      syncAllMarkers();if(reopen)openDrawer(id);else if(selectedPinId===id)document.getElementById('right-drawer').classList.remove('hidden');
+    }
+    function saveRelocation(){
+      if(!moveState)return;
+      const pin=pins.find(p=>p.id===moveState.id);
+      if(!pin||!Core.goodCoordinates(moveState.draft.lat,moveState.draft.lng)){cancelRelocation();return;}
+      if(isAnyDnc(pin)&&!confirm('Save the corrected geographic position for this Do Not Call property? Its status will stay protected.'))return;
+      const original={lat:pin.lat,lng:pin.lng,positionUpdatedAt:pin.positionUpdatedAt,locationQuality:pin.locationQuality};
+      pin.lat=moveState.draft.lat;pin.lng=moveState.draft.lng;pin.positionLocked=true;pin.positionUpdatedAt=new Date().toISOString();pin.locationQuality='user-corrected-map-position';
+      try{savePins();}catch(e){Object.assign(pin,original);showToast('Position could not be saved. Original position retained.');return;}
+      const id=pin.id;moveState=null;
+      document.getElementById('relocate-bar').classList.add('hidden');
+      syncAllMarkers();openDrawer(id);showToast('Corrected position saved and locked');
+    }
+    function safeColor(value){return /^#[0-9a-f]{6}$/i.test(value||'')?value:'#475569';}
     function syncAllMarkers() {
-      Object.values(lMarkers).forEach(m => m.remove());
-      lMarkers = {};
-      Object.values(gMarkers).forEach(m => m.setMap(null));
-      gMarkers = {};
-
+      Object.values(lMarkers).forEach(m => m.remove());lMarkers=Object.create(null);
+      Object.values(gMarkers).forEach(m => m.setMap(null));gMarkers=Object.create(null);
       pins.forEach(pin => {
-        const isSelected = pin.id === selectedPinId;
-        if (engine === 'leaflet' && lMap) {
-          const icon = L.divIcon({
-            className: '',
-            html: `<div class="building-badge ${isSelected ? 'selected-ring' : ''}" style="width:36px;height:36px;background:${pin.color};">${pin.icon}</div>`,
-            iconSize: [36, 36], iconAnchor: [18, 18]
-          });
-          const marker = L.marker([pin.lat, pin.lng], { icon, draggable: true }).addTo(lMap);
-          marker.on('click', (e) => { L.DomEvent.stopPropagation(e); openDrawer(pin.id); });
-          marker.on('dragend', () => {
-            const pos = marker.getLatLng();
-            pin.lat = pos.lat; pin.lng = pos.lng;
-            savePins();
-            showToast('Updated rooftop position');
-          });
-          lMarkers[pin.id] = marker;
-        } else if (engine === 'google' && gMap) {
-          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">
-            <circle cx="20" cy="20" r="17" fill="${pin.color}" stroke="${isSelected ? '#38bdf8' : '#ffffff'}" stroke-width="${isSelected ? '3.5' : '2.5'}"/>
-            <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="18">${pin.icon}</text>
-          </svg>`;
-          const marker = new google.maps.Marker({
-            position: { lat: pin.lat, lng: pin.lng }, map: gMap, draggable: true, title: pin.title,
-            icon: { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg), scaledSize: new google.maps.Size(40, 40), anchor: new google.maps.Point(20, 20) }
-          });
-          marker.addListener('click', () => openDrawer(pin.id));
-          marker.addListener('dragend', (e) => { pin.lat = e.latLng.lat(); pin.lng = e.latLng.lng(); savePins(); showToast('Updated rooftop position'); });
-          gMarkers[pin.id] = marker;
+        const moving=!!moveState&&moveState.id===pin.id;
+        if(!prefs.showMarkers&&!moving)return;
+        const isSelected=pin.id===selectedPinId;
+        const position=moving?moveState.draft:pin;
+        if(!Core.goodCoordinates(position.lat,position.lng))return;
+        const color=safeColor(pin.color),symbol=escapeHtml(pin.icon);
+        if (engine==='leaflet'&&lMap) {
+          const icon=L.divIcon({className:'',html:'<div class="building-badge '+(isSelected?'selected-ring':'')+'" style="width:36px;height:36px;background:'+color+';cursor:'+(moving?'grab':'pointer')+';">'+symbol+'</div>',iconSize:[36,36],iconAnchor:[18,18]});
+          const marker=L.marker([position.lat,position.lng],{icon,draggable:moving,title:pin.title,zIndexOffset:1000}).addTo(lMap);
+          marker.on('click',e=>{L.DomEvent.stopPropagation(e);if(!moving&&!moveState)openDrawer(pin.id);});
+          if(moving)marker.on('dragend',()=>{if(moveState&&moveState.id===pin.id){const pos=marker.getLatLng();if(Core.goodCoordinates(pos.lat,pos.lng))moveState.draft={lat:pos.lat,lng:pos.lng};else syncAllMarkers();}});
+          lMarkers[pin.id]=marker;
+        } else if(engine==='google'&&gMap) {
+          const svg='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="17" fill="'+color+'" stroke="'+(isSelected?'#38bdf8':'#ffffff')+'" stroke-width="'+(isSelected?'3.5':'2.5')+'"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="18">'+symbol+'</text></svg>';
+          const marker=new google.maps.Marker({position:{lat:position.lat,lng:position.lng},map:gMap,draggable:moving,title:pin.title,zIndex:1000,icon:{url:'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg),scaledSize:new google.maps.Size(40,40),anchor:new google.maps.Point(20,20)}});
+          marker.addListener('click',()=>{if(!moving&&!moveState)openDrawer(pin.id);});
+          if(moving)marker.addListener('dragend',e=>{if(moveState&&moveState.id===pin.id&&Core.goodCoordinates(e.latLng.lat(),e.latLng.lng()))moveState.draft={lat:e.latLng.lat(),lng:e.latLng.lng()};});
+          gMarkers[pin.id]=marker;
         }
       });
     }
+
 
     function flyToLocation(lat, lng, zoom = 19) {
       if (engine === 'leaflet' && lMap) lMap.flyTo([lat, lng], zoom, { duration: 0.7 });
@@ -1048,7 +1389,7 @@
 
     function clearAreaContents(sw, ne) {
       const inArea = pins.filter(p => pinInsideArea(p,sw,ne));
-      const toDelete = inArea.filter(p => !isProtectedDnc(p));
+      const toDelete = inArea.filter(p => !isAnyDnc(p));
       if (!toDelete.length) { showToast(inArea.length ? 'Only protected Do Not Call records are in this area; they were kept.' : 'No saved records inside this area.'); return; }
       if (!confirm(`Delete ${toDelete.length} saved record(s) inside this area, including their names, tags and visit notes? Protected Do Not Call records, records outside the box and service hours will stay. Export a backup first if needed. This cannot be undone.`)) return;
       const ids = new Set(toDelete.map(p => p.id));
@@ -1159,7 +1500,7 @@
 
       const gisPoints = await queryFreeAddressPoints(sw.lat, sw.lng, ne.lat, ne.lng, 150);
       gisPoints.filter(pt => isIndividualAddress(pt.fullAddress)).forEach(pt => {
-        const dup = bulkCandidates.some(c => Math.hypot(c.lat - pt.lat, c.lng - pt.lng) < 0.00007);
+        const dup = bulkCandidates.some(c => Core.propertyKey(c)===Core.propertyKey({address:pt.fullAddress}));
         if (!dup) {
           bulkCandidates.push({ existingPinId: null, title: pt.shortTitle, address: pt.fullAddress, lat: pt.lat, lng: pt.lng, source: pt.source, checked: true });
         }
@@ -1204,15 +1545,17 @@
       const sharedTag = document.getElementById('bulk-shared-tag').value.trim();
       const timestamp = new Date().toLocaleString();
       let updatedCount = 0;
+      if(bulkSelectedIcon==='⛔'&&!confirm('Mark selected eligible properties Do Not Call?'))return;
 
       bulkCandidates.forEach(c => {
-        if (!c.checked || (c.existingPinId && isProtectedDnc(pins.find(p=>p.id===c.existingPinId)))) return;
+        const existing=c.existingPinId?pins.find(p=>p.id===c.existingPinId):Core.locateExisting(pins,c);
+        if (!c.checked || (existing&&isAnyDnc(existing)) || (!existing&&matchesPrivateDnc(c))) return;
+        if(existing)c.existingPinId=existing.id;
         updatedCount++;
         if (c.existingPinId) {
           const pin = pins.find(p => p.id === c.existingPinId);
           if (pin) {
-            pin.icon = bulkSelectedIcon;
-            pin.color = bulkSelectedColor;
+            recordStatus(pin,bulkSelectedIcon,bulkSelectedColor,'bulk status change');
             if (!Array.isArray(pin.tags)) pin.tags = [];
             if (sharedTag && !pin.tags.includes(sharedTag)) pin.tags.push(sharedTag);
             if (sharedNote && (isIndividualAddress(pin.address) || isIndividualAddress(pin.title))) pin.notes.unshift({ id: 'n_' + Date.now() + Math.random(), text: sharedNote, time: timestamp });
@@ -1244,14 +1587,16 @@
     }
 
     async function runBatchPasteGeocode() {
+      if(batchPasteBusy)return;
       const lines = document.getElementById('paste-addresses-textarea').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 30);
       if (!lines.length) return showToast('Paste at least one address first');
       if (lines.some(line => !isIndividualAddress(line))) return showToast('Each line needs an individual property address with a street number. Street-only entries cannot be logged.');
+      if(pasteSelectedIcon==='⛔'&&!confirm('Mark imported eligible properties Do Not Call?'))return;
       const sharedNote = document.getElementById('paste-shared-note').value.trim();
       const progressEl = document.getElementById('paste-progress');
       const runBtn = document.getElementById('run-paste-btn');
       progressEl.classList.remove('hidden');
-      runBtn.disabled = true;
+      runBtn.disabled = true;batchPasteBusy=true;
 
       let pinnedCount = 0, lastCoords = null;
       const timestamp = new Date().toLocaleString();
@@ -1259,21 +1604,22 @@
       for (let i = 0; i < lines.length; i++) {
         progressEl.textContent = `Geocoding ${i + 1} of ${lines.length}: ${lines[i]}...`;
         const geo = await geocodeSingleAddress(lines[i]);
-        if (geo) {
+        if (geo && Core.goodCoordinates(geo.lat,geo.lng) && isIndividualAddress(geo.address) &&
+            !Core.locateExisting(pins,{address:geo.address}) && !matchesPrivateDnc({address:geo.address,title:lines[i]})) {
           pinnedCount++;
           lastCoords = { lat: geo.lat, lng: geo.lng };
           pins.unshift({
             id: 'pin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
             title: lines[i].split(',')[0] || geo.address.split(',')[0],
             address: geo.address, householder: '', followupDate: '', tags: [],
-            lat: geo.lat, lng: geo.lng, icon: pasteSelectedIcon, color: pasteSelectedColor,
+            lat: geo.lat, lng: geo.lng, positionLocked:true, locationQuality:'geocoded-approximate', icon: pasteSelectedIcon, color: pasteSelectedColor,
             notes: sharedNote ? [{ id: 'n_' + Date.now() + Math.random(), text: sharedNote, time: timestamp }] : []
           });
         }
         if (engine === 'leaflet' && i < lines.length - 1) await sleep(1050);
       }
 
-      runBtn.disabled = false;
+      runBtn.disabled = false;batchPasteBusy=false;
       document.getElementById('paste-addresses-textarea').value = '';
       document.getElementById('paste-shared-note').value = '';
       document.getElementById('paste-modal').classList.add('hidden');
@@ -1351,8 +1697,8 @@
       }
 
       listEl.innerHTML = filtered.map(p => `
-        <div data-id="${p.id}" class="saved-item p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-2.5 ${p.id === selectedPinId ? 'bg-sky-500/20 border-sky-400/50' : 'bg-white/5 hover:bg-white/10 border-white/5'}">
-          <div class="w-8 h-8 rounded-full flex items-center justify-center text-base shrink-0 border border-white/40" style="background:${p.color}">${p.icon}</div>
+        <div data-id="${escapeHtml(p.id)}" class="saved-item p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-2.5 ${p.id === selectedPinId ? 'bg-sky-500/20 border-sky-400/50' : 'bg-white/5 hover:bg-white/10 border-white/5'}">
+          <div class="w-8 h-8 rounded-full flex items-center justify-center text-base shrink-0 border border-white/40" style="background:${safeColor(p.color)}">${escapeHtml(p.icon)}</div>
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between gap-1">
               <span class="font-semibold text-xs text-white truncate">${escapeHtml(p.title)}</span>
@@ -1379,6 +1725,7 @@
     function openDrawer(pinId) {
       const pin = pins.find(p => p.id === pinId);
       if (!pin) return;
+      if(moveState)cancelRelocation(false);
       if (!Array.isArray(pin.tags)) pin.tags = [];
       selectedPinId = pinId;
       syncAllMarkers();
@@ -1401,6 +1748,8 @@
       fuInput.onchange = () => { pin.followupDate = fuInput.value; savePins(); };
 
       document.getElementById('detail-address').textContent = pin.address;
+      document.getElementById('detail-lock-status').textContent='🔒 Position locked • '+pin.lat.toFixed(6)+', '+pin.lng.toFixed(6)+(pin.locationQuality?' • '+pin.locationQuality.replace(/-/g,' '):'');
+      document.getElementById('detail-dnc-warning').classList.toggle('hidden',!isAnyDnc(pin));
       document.getElementById('delete-pin-btn').disabled = isProtectedDnc(pin);
       document.getElementById('delete-pin-btn').textContent = isProtectedDnc(pin) ? 'Protected Do Not Call' : 'Delete';
 
@@ -1420,11 +1769,13 @@
       renderPresetPicker(
         'detail-icon-grid', 'detail-color-grid',
         () => pin.icon,
-        (ic, col) => { if (isProtectedDnc(pin)) { showToast('Imported Do Not Call status is protected.'); return; } pin.icon = ic; if (col) pin.color = col; savePins(); syncAllMarkers(); openDrawer(pin.id); },
+        (ic, col) => { if (isProtectedDnc(pin)) { showToast('Imported Do Not Call status is protected.'); return; } if(isAnyDnc(pin)&&ic!=='⛔'&&!confirm('Remove Do Not Call status for this property?'))return; if(!isAnyDnc(pin)&&ic==='⛔'&&!confirm('Mark this property Do Not Call?'))return; recordStatus(pin,ic,col); savePins(); syncAllMarkers(); openDrawer(pin.id); },
         () => pin.color,
         (col) => { pin.color = col; savePins(); syncAllMarkers(); openDrawer(pin.id); }
       );
 
+      const statusHistory=document.getElementById('detail-status-history');
+      statusHistory.textContent=Array.isArray(pin.visitHistory)&&pin.visitHistory.length?'Status history: '+pin.visitHistory.slice(-5).reverse().map(h=>String(h.icon||'')+' '+String(h.at||'').slice(0,10)).join(' • '):'No recorded status changes yet.';
       const notesList = document.getElementById('detail-notes-list');
       if (!pin.notes.length) {
         notesList.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">No visit history logged yet. Tap a Quick Tag or write a note below.</div>`;
@@ -1433,7 +1784,7 @@
           <div class="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-1">
             <div class="flex items-center justify-between text-[10px] text-slate-400">
               <span>${escapeHtml(n.time)}</span>
-              <button data-note-id="${n.id}" class="del-note-btn text-rose-400 hover:text-rose-300">Delete</button>
+              <button data-note-id="${escapeHtml(n.id)}" class="del-note-btn text-rose-400 hover:text-rose-300">Delete</button>
             </div>
             <p class="text-xs text-slate-100 whitespace-pre-wrap break-words">${escapeHtml(n.text)}</p>
           </div>
@@ -1461,6 +1812,9 @@
       document.getElementById('toggle-sidebar-btn').onclick = () => { const sidebar = document.getElementById('left-sidebar'); sidebar.dataset.closed = sidebar.getBoundingClientRect().right > 0 ? 'true' : 'false'; };
       document.getElementById('sidebar-filter-text').oninput = renderSidebar;
 
+      document.getElementById('btn-move-pin').onclick=beginRelocation;
+      document.getElementById('cancel-new-position').onclick=()=>cancelRelocation(true);
+      document.getElementById('save-new-position').onclick=saveRelocation;
       document.getElementById('close-drawer-btn').onclick = () => {
         selectedPinId = null;
         document.getElementById('right-drawer').classList.add('hidden');
@@ -1474,7 +1828,8 @@
       document.getElementById('btn-do-not-call').onclick = () => {
         const pin = pins.find(p => p.id === selectedPinId);
         if (!pin) return;
-        pin.icon = '⛔'; pin.color = '#dc2626';
+        if(!isAnyDnc(pin)&&!confirm('Mark this property Do Not Call?'))return;
+        recordStatus(pin,'⛔','#dc2626','Do Not Call');
         savePins(); syncAllMarkers(); openDrawer(pin.id);
         showToast('This address is marked Do Not Call.');
       };
@@ -1524,7 +1879,9 @@
 
       document.getElementById('delete-pin-btn').onclick = () => {
         if (!selectedPinId) return;
-        if (isProtectedDnc(pins.find(p=>p.id===selectedPinId))) return showToast('Imported Do Not Call records are protected from deletion.');
+        const target=pins.find(p=>p.id===selectedPinId);
+        if (isProtectedDnc(target)) return showToast('Imported Do Not Call records are protected from deletion.');
+        if(!confirm(isAnyDnc(target)?'Delete this Do Not Call record and its visit history?':'Delete this saved property and visit history?'))return;
         pins = pins.filter(p => p.id !== selectedPinId);
         selectedPinId = null;
         document.getElementById('right-drawer').classList.add('hidden');
@@ -1545,17 +1902,17 @@
       };
 
       document.getElementById('btn-locate').onclick = () => locateUser();
-      document.getElementById('map-view').onchange = e => { mapView = e.target.value; applyMapView(); };
+      document.getElementById('map-view').onchange = e => { mapView = e.target.value; fallbackStage=0; if(activeProvider!==prefs.provider)activateProvider(prefs.provider);else applyMapView(); };
 
       document.getElementById('btn-toggle-labels').onclick = (e) => {
         showLabels = !showLabels;
         applyMapView();
-        e.target.textContent = `Streets: ${showLabels ? 'ON' : 'OFF'}`;
+        updateMapControls();
       };
 
       document.getElementById('btn-toggle-numbers').onclick = (e) => {
         showHouseNumbers = !showHouseNumbers;
-        e.target.textContent = `# Num: ${showHouseNumbers ? 'ON' : 'OFF'}`;
+        persistPrefs();updateMapControls();
         scheduleHouseNumbersFetch();
       };
 
@@ -1578,37 +1935,55 @@
         const val = parseFloat(document.getElementById('add-hours-input').value);
         if (!isNaN(val) && val > 0) {
           serviceHours += val;
+          serviceHourHistory.push({at:new Date().toISOString(),hours:val});
+          localStorage.setItem(STORAGE_HOUR_HISTORY_KEY,JSON.stringify(serviceHourHistory));
           localStorage.setItem(STORAGE_HOURS_KEY, String(serviceHours));
           document.getElementById('add-hours-input').value = '';
           openReportModal();
         }
       };
       document.getElementById('btn-reset-hours').onclick = () => {
-        serviceHours = 0;
+        if(!confirm('Reset recorded service hours and hour history?'))return;
+        serviceHours = 0;serviceHourHistory=[];
+        localStorage.setItem(STORAGE_HOUR_HISTORY_KEY,'[]');
         localStorage.setItem(STORAGE_HOURS_KEY, '0');
         openReportModal();
       };
 
       document.getElementById('btn-settings').onclick = () => {
+        document.getElementById('map-provider-input').value=prefs.provider;
         document.getElementById('gmaps-key-input').value = gmapsApiKey;
+        document.getElementById('arcgis-key-input').value=arcgisApiKey;
+        document.getElementById('carto-key-input').value=cartoApiKey;
+        document.getElementById('settings-marker-visible').checked=prefs.showMarkers;
+        document.getElementById('settings-fallback').checked=prefs.autoFallback;
+        document.getElementById('settings-contrast').checked=prefs.highContrast;
+        document.getElementById('settings-house-font').value=prefs.houseFont;
+        document.getElementById('settings-street-font').value=prefs.streetFont;
+        document.getElementById('settings-road-outlines').checked=prefs.roadOutlines;
+        document.getElementById('settings-default-zoom').value=prefs.defaultZoom;
         document.getElementById('settings-modal').classList.remove('hidden');
       };
       document.getElementById('close-settings-btn').onclick = () => document.getElementById('settings-modal').classList.add('hidden');
       document.getElementById('save-gmaps-key-btn').onclick = () => {
-        const key = document.getElementById('gmaps-key-input').value.trim();
-        gmapsApiKey = key;
-        localStorage.setItem(STORAGE_GMAPS_KEY, key);
+        const provider=document.getElementById('map-provider-input').value;
+        const googleKey=document.getElementById('gmaps-key-input').value.trim(),cartoKey=document.getElementById('carto-key-input').value.trim();
+        if(provider==='google'&&!googleKey){showToast('Enter your Google Maps key first.');return;}
+        if(provider==='carto'&&!cartoKey){showToast('Enter your CARTO key first.');return;}
+        gmapsApiKey=googleKey;cartoApiKey=cartoKey;arcgisApiKey=document.getElementById('arcgis-key-input').value.trim();
+        [[STORAGE_GMAPS_KEY,gmapsApiKey],[STORAGE_CARTO_KEY,cartoApiKey],[STORAGE_ARCGIS_KEY,arcgisApiKey]].forEach(([k,v])=>writeMapCredential(k,v));
+        prefs=Core.normalizeSettings({...prefs,provider,showMarkers:document.getElementById('settings-marker-visible').checked,autoFallback:document.getElementById('settings-fallback').checked,highContrast:document.getElementById('settings-contrast').checked,houseFont:Number(document.getElementById('settings-house-font').value),streetFont:Number(document.getElementById('settings-street-font').value),roadOutlines:document.getElementById('settings-road-outlines').checked,defaultZoom:Number(document.getElementById('settings-default-zoom').value)});
+        if(provider==='osm')mapView='street';
+        persistPrefs();
         document.getElementById('settings-modal').classList.add('hidden');
-        if (key) loadGoogleMaps(key);
-        else initLeafletMap();
+        activateProvider(provider);
       };
       document.getElementById('clear-gmaps-key-btn').onclick = () => {
-        gmapsApiKey = '';
-        localStorage.removeItem(STORAGE_GMAPS_KEY);
-        document.getElementById('gmaps-key-input').value = '';
+        prefs.provider='arcgis';mapView='hybrid';persistPrefs();
         document.getElementById('settings-modal').classList.add('hidden');
-        initLeafletMap();
+        activateProvider('arcgis');
       };
+      initBackupControls();
 
       const searchInput = document.getElementById('search-input');
       const resultsBox = document.getElementById('search-results');
@@ -1652,8 +2027,8 @@
       // Fresh No-Data Reset
       document.getElementById('btn-reset-blank').onclick = () => {
         if (!confirm('Clear ordinary saved records and service hours? Imported Do Not Call records and the private address list will be kept.')) return;
-        pins = pins.filter(isProtectedDnc);
-        serviceHours = 0;
+        pins = pins.filter(isAnyDnc);
+        serviceHours = 0;serviceHourHistory=[];localStorage.setItem(STORAGE_HOUR_HISTORY_KEY,'[]');
         selectedPinId = null;
         document.getElementById('right-drawer').classList.add('hidden');
         localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(pins));
@@ -1664,71 +2039,193 @@
         showToast('Reset complete. Protected Do Not Call records were kept.');
       };
 
-      // Restore Pre-Tagged Householders
-      document.getElementById('btn-restore-pretagged').onclick = () => {
-        pins = mergeWithProtectedPins(JSON.parse(JSON.stringify(PRETAGGED_HOUSEHOLDERS)));
-        localStorage.setItem(STORAGE_INIT_KEY, 'true');
-        savePins();
-        syncAllMarkers();
-        showToast('Loaded ' + pins.length + ' pre-tagged householders');
-      };
+      document.getElementById('btn-restore-pretagged').onclick=()=>openBackupPicker(false);
+      document.getElementById('btn-export').onclick=()=>openBackupPanel();
+    }
 
-      // Export JSON (Uses native AndroidBridge on APK so Downloads/Share works cleanly, or standard browser download on desktop)
-      document.getElementById('btn-export').onclick = () => {
-        const filename = `mapnotes-territory-${new Date().toISOString().slice(0, 10)}.json`;
-        const jsonStr = JSON.stringify({ version: 2, exportedAt: new Date().toISOString(), pins, serviceHours, privateDoNotCallAddresses:privateDncAddresses }, null, 2);
-        if (window.MapNotesIOS && typeof window.MapNotesIOS.saveExportFile === 'function') {
-          window.MapNotesIOS.saveExportFile(filename, jsonStr);
-          return;
+        function currentBackup() {
+      return Core.makeBackup({pins,serviceHours,serviceHourHistory,privateDoNotCallAddresses:privateDncAddresses,settings:{...prefs,view:mapView,showLabels,showHouseNumbers},center:currentMapCenter()});
+    }
+    function backupStatus(message){
+      document.getElementById('backup-status').textContent=message;
+    }
+    function openBackupPanel(){
+      document.getElementById('settings-modal').classList.add('hidden');
+      document.getElementById('backup-modal').classList.remove('hidden');
+      document.getElementById('backup-summary').textContent=pins.length+' saved properties • '+pins.reduce((sum,p)=>sum+p.notes.length,0)+' visit notes • '+pins.filter(isAnyDnc).length+' DNC markers • '+privateDncAddresses.length+' private exclusions';
+      document.getElementById('backup-review').classList.add('hidden');
+      document.getElementById('backup-recover-safety').disabled=!localStorage.getItem(STORAGE_SAFETY_KEY);
+      backupStatus('');stagedBackup=null;
+    }
+    function backupName(){
+      const d=new Date(),pad=n=>String(n).padStart(2,'0');
+      return 'MapNotes_Backup_'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+'-'+pad(d.getMinutes())+'-'+pad(d.getSeconds())+'.mapnotes';
+    }
+    window.mapnotesNativeResult = result => {
+      backupStatus(result.message || 'Document operation finished.');
+    };
+    window.mapnotesNativeImport = async content => {
+      try {
+        if(typeof content !== 'string' || new TextEncoder().encode(content).length > 30*1024*1024) throw Error('Backup exceeds 30 MB');
+        if(dncPinBusy||batchPasteBusy||addressClickBusy) throw Error('Wait for active property lookups before importing.');
+        const validateOnly=backupValidateOnly;backupValidateOnly=false;
+        await inspectBackup(JSON.parse(content),validateOnly);
+      } catch(error) { backupStatus('Backup not imported: '+(error.message || 'Invalid file')); }
+    };
+    async function exportBackup(cloud=false){
+      if(dncPinBusy||batchPasteBusy||addressClickBusy){backupStatus('Wait for active property lookups to finish.');return;}
+      const encrypted=document.getElementById('backup-encrypt').checked;
+      const password=document.getElementById('backup-password').value;
+      if(encrypted&&password.length<12){backupStatus('Choose a password of at least 12 characters.');return;}
+      if(cloud&&!encrypted&&!confirm('This unencrypted backup contains private addresses and visit history. Continue with your authorized cloud storage provider?'))return;
+      let handle=null;
+      const filename=backupName();
+      try{
+        // Start the picker before asynchronous encryption so browsers retain user activation.
+        if(typeof window.showSaveFilePicker==='function'){
+          try{handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'MapNotes backup',accept:{'application/json':['.mapnotes','.json']}}]});}
+          catch(e){if(e.name==='AbortError'){backupStatus('Backup cancelled.');return;}backupStatus('System save picker unavailable; trying export.');}
         }
-        if (window.AndroidBridge && typeof window.AndroidBridge.saveExportFile === 'function') {
-          window.AndroidBridge.saveExportFile(filename, jsonStr);
-          return;
+        const snapshot=currentBackup();
+        const content=JSON.stringify(encrypted?await Core.encryptBackup(snapshot,password):snapshot,null,2);
+        if(handle){
+          const writer=await handle.createWritable();await writer.write(content);await writer.close();
+          const saved=await handle.getFile();
+          if(await saved.text()!==content)throw Error('Saved file could not be verified');
+          backupStatus('Backup written and verified: '+saved.name);return;
         }
-        const blob = new Blob([jsonStr], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-        showToast('Exported ' + pins.length + ' householder(s)');
-      };
-
-      document.getElementById('input-import').onchange = (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (dncPinBusy) {showToast('Wait for pin creation to finish, or stop it before importing another file.');return;}
-          try {
-            const imported = JSON.parse(reader.result);
-            if (imported && imported.kind === 'mapnotes-private-do-not-call-v1') { importPrivateDncList(imported); return; }
-            if (Array.isArray(imported)) pins = mergeWithProtectedPins(imported);
-            else if (imported && Array.isArray(imported.pins)) {
-              if (Array.isArray(imported.privateDoNotCallAddresses)) importPrivateDncList({addresses:imported.privateDoNotCallAddresses},false);
-              pins = mergeWithProtectedPins(imported.pins);
-              if (typeof imported.serviceHours === 'number') {
-                serviceHours = imported.serviceHours;
-                localStorage.setItem(STORAGE_HOURS_KEY, String(serviceHours));
-              }
-            } else throw new Error('Invalid');
-            pins.forEach(p => { if (!Array.isArray(p.tags)) p.tags = []; });
-            localStorage.setItem(STORAGE_INIT_KEY, 'true');
-            savePins();
-            syncAllMarkers();
-            showToast(`Imported ${pins.length} householder(s) & tags`);
-          } catch { showToast('Invalid JSON file. Choose a MapNotes backup or private Do Not Call address list.'); }
-        };
-        reader.readAsText(file);
-        e.target.value = '';
+        if(window.AndroidBridge && typeof window.AndroidBridge.openBackup==='function' && typeof window.AndroidBridge.saveExportFile==='function'){
+          backupStatus('Choose a local or cloud document provider in the Android system picker.');
+          window.AndroidBridge.saveExportFile(filename,content);return;
+        }
+        const file=new File([content],filename,{type:'application/json'});
+        if(cloud&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+          try{await navigator.share({title:'MapNotes backup',files:[file]});backupStatus('Backup handed to the system share sheet. Verify it in your selected cloud folder.');return;}
+          catch(e){if(e.name==='AbortError'){backupStatus('Backup cancelled.');return;}}
+        }
+        if(window.MapNotesIOS&&typeof window.MapNotesIOS.saveExportFile==='function'){
+          window.MapNotesIOS.saveExportFile(filename,content);backupStatus('Export requested using the iOS file bridge. Verify the saved file before relying on it.');return;
+        }
+        if(window.AndroidBridge&&typeof window.AndroidBridge.saveExportFile==='function'){
+          window.AndroidBridge.saveExportFile(filename,content);backupStatus('Export requested using the Android file bridge. Verify the saved file; use your Files app to move it to cloud storage.');return;
+        }
+        const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+        backupStatus(cloud?'Download requested. Use your device’s Files app to move the file into your chosen cloud folder.':'Download requested. Verify the file in Downloads or your chosen folder.');
+      }catch(e){backupStatus('Backup failed: '+(e&&e.message||'unknown error'));}
+      finally{document.getElementById('backup-password').value='';}
+    }
+    function openBackupPicker(validateOnly=false){
+      if(document.getElementById('backup-modal').classList.contains('hidden'))openBackupPanel();
+      backupValidateOnly=validateOnly;stagedBackup=null;
+      document.getElementById('backup-review').classList.add('hidden');
+      if(window.AndroidBridge && typeof window.AndroidBridge.openBackup==='function'){
+        backupStatus('Choose a local or cloud document provider in the Android system picker.');
+        window.AndroidBridge.openBackup();return;
+      }
+      document.getElementById('input-import').click();
+    }
+    async function inspectBackup(raw,validateOnly=false){
+      if(raw&&raw.kind==='mapnotes-private-do-not-call-v1'){
+        const clean=Core.normalizePrivate(raw.addresses);
+        if(validateOnly){backupStatus('Valid private Do Not Call list: '+clean.length+' addresses. No records changed.');return;}
+        if(!confirm('Import '+clean.length+' private Do Not Call addresses? Existing data and locked coordinates will be preserved.'))return;
+        writeSafetyBackup();importPrivateDncList({addresses:clean},false);
+        backupStatus('Private exclusions imported. Use Create DNC Pins to resolve unmatched addresses.');return;
+      }
+      let result;
+      if(raw&&raw.kind==='mapnotes-encrypted'){
+        const password=prompt('Enter the backup password. It will not be stored.');
+        if(password===null){backupStatus('Restore cancelled.');return;}
+        result=await Core.decryptBackup(raw,password);
+      }else result=Core.readBackup(raw);
+      const detail='Version '+result.version+' • '+(result.exportedAt||'date unavailable')+' • '+result.pins.length+' properties • '+result.pins.reduce((n,p)=>n+p.notes.length,0)+' visit notes • '+result.privateDoNotCallAddresses.length+' private exclusions'+(result.version<3?' • legacy file, no checksum':' • integrity verified');
+      if(validateOnly){backupStatus('Valid backup. '+detail+'. No data changed.');return;}
+      stagedBackup=result;document.getElementById('backup-review-summary').textContent=detail;
+      document.getElementById('backup-review').classList.remove('hidden');
+      document.getElementById('restore-mode').value='merge';
+      document.getElementById('restore-categories').classList.add('hidden');
+      backupStatus('Review the backup and choose a restore mode. Existing coordinates win merge conflicts. Service-hour totals use the greater total on merge to avoid double-counting.');
+    }
+    function writeSafetyBackup(){
+      const text=JSON.stringify(currentBackup());
+      localStorage.setItem(STORAGE_SAFETY_KEY,text);
+      if(localStorage.getItem(STORAGE_SAFETY_KEY)!==text)throw Error('Could not verify the safety backup');
+    }
+    function storageTransaction(entries){
+      const previous=entries.map(([k])=>[k,localStorage.getItem(k)]);
+      try{for(const [k,v] of entries)localStorage.setItem(k,v);}
+      catch(error){for(const [k,v] of previous){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch{}}throw error;}
+    }
+    function applyStagedBackup(){
+      const incoming=stagedBackup;if(!incoming)return;
+      if(dncPinBusy||batchPasteBusy||addressClickBusy){backupStatus('Wait for active property lookups before restoring.');return;}
+      const mode=document.getElementById('restore-mode').value;
+      const selected=id=>mode!=='selective'||document.getElementById(id).checked;
+      const propertySelected=selected('restore-properties'),hoursSelected=selected('restore-hours'),settingsSelected=selected('restore-settings');
+      if(!propertySelected&&!hoursSelected&&!settingsSelected){backupStatus('Choose at least one category.');return;}
+      if(!confirm(mode==='replace'?'Replace ordinary saved property records and included settings/hours with this backup? Current Do Not Call protections will be retained. A safety backup is created first.':'Restore selected backup data? Existing saved coordinates and Do Not Call protections will be preserved.'))return;
+      const old={pins,privateDncAddresses,serviceHours,serviceHourHistory,prefs,mapView,showLabels,showHouseNumbers};
+      try{
+        writeSafetyBackup();
+        if(propertySelected){
+          pins=Core.mergePins(pins,incoming.pins,mode==='replace'?'replace':'merge');
+          privateDncAddresses=Core.mergePrivate(privateDncAddresses,incoming.privateDoNotCallAddresses);
+          materializeKnownDncPins();applyProtectedDoNotCalls();
+        }
+        if(hoursSelected&&incoming.serviceHours!=null){
+          serviceHours=mode==='replace'?incoming.serviceHours:Math.max(serviceHours,incoming.serviceHours);
+          if(incoming.serviceHourHistory){
+            const history=mode==='replace'?incoming.serviceHourHistory:[...serviceHourHistory,...incoming.serviceHourHistory];
+            serviceHourHistory=[...new Map(history.map(h=>[JSON.stringify(h),h])).values()];
+          }else if(mode==='replace')serviceHourHistory=[];
+        }
+        if(settingsSelected&&incoming.settings){
+          prefs=incoming.settings;mapView=prefs.view;showLabels=prefs.showLabels;showHouseNumbers=prefs.showHouseNumbers;
+        }
+        const entries=[[STORAGE_PINS_KEY,JSON.stringify(pins)],[STORAGE_INIT_KEY,'true'],[STORAGE_DNC_KEY,JSON.stringify(privateDncAddresses)],[STORAGE_HOURS_KEY,String(serviceHours)],[STORAGE_HOUR_HISTORY_KEY,JSON.stringify(serviceHourHistory)],[STORAGE_PREFS_KEY,JSON.stringify(prefs)],[STORAGE_VIEW_KEY,mapView]];
+        if(settingsSelected&&incoming.center)entries.push([STORAGE_CENTER_KEY,JSON.stringify(incoming.center)]);
+        storageTransaction(entries);
+      }catch(e){
+        ({pins,privateDncAddresses,serviceHours,serviceHourHistory,prefs,mapView,showLabels,showHouseNumbers}=old);
+        backupStatus('Restore stopped; original data retained. '+(e.message||'Storage error'));return;
+      }
+      moveState=null;selectedPinId=null;document.getElementById('relocate-bar').classList.add('hidden');
+      document.getElementById('right-drawer').classList.add('hidden');
+      stagedBackup=null;document.getElementById('backup-review').classList.add('hidden');
+      document.getElementById('backup-recover-safety').disabled=false;
+      renderSidebar();persistPrefs();
+      if(settingsSelected&&incoming.center){lastMapCenter=incoming.center;activateProvider(prefs.provider,false);}
+      else activateProvider(prefs.provider);
+      backupStatus('Restore completed. '+pins.length+' properties; all saved positions locked. A pre-restore safety backup is available on this device.');
+      document.getElementById('backup-summary').textContent=pins.length+' saved properties • '+pins.reduce((n,p)=>n+p.notes.length,0)+' notes • '+pins.filter(isAnyDnc).length+' DNC markers';
+    }
+    function initBackupControls(){
+      document.getElementById('open-backup-btn').onclick=openBackupPanel;
+      document.getElementById('close-backup-btn').onclick=()=>{document.getElementById('backup-modal').classList.add('hidden');document.getElementById('backup-password').value='';stagedBackup=null;backupValidateOnly=false;};
+      document.getElementById('backup-encrypt').onchange=e=>document.getElementById('backup-password').classList.toggle('hidden',!e.target.checked);
+      document.getElementById('backup-local').onclick=()=>void exportBackup(false);
+      document.getElementById('backup-cloud').onclick=()=>void exportBackup(true);
+      document.getElementById('backup-restore-local').onclick=()=>openBackupPicker(false);
+      document.getElementById('backup-restore-cloud').onclick=()=>{backupStatus('Select your authorized cloud provider in the device file picker.');openBackupPicker(false);};
+      document.getElementById('backup-validate').onclick=()=>openBackupPicker(true);
+      document.getElementById('backup-recover-safety').onclick=()=>{const safety=localStorage.getItem(STORAGE_SAFETY_KEY);if(!safety)return;void inspectBackup(JSON.parse(safety)).catch(e=>backupStatus(e.message));};
+      document.getElementById('restore-mode').onchange=e=>document.getElementById('restore-categories').classList.toggle('hidden',e.target.value!=='selective');
+      document.getElementById('backup-apply').onclick=applyStagedBackup;
+      document.getElementById('input-import').onchange=async e=>{
+        const file=e.target.files[0],validateOnly=backupValidateOnly;backupValidateOnly=false;e.target.value='';
+        if(!file)return;
+        if(document.getElementById('backup-modal').classList.contains('hidden'))openBackupPanel();
+        if(dncPinBusy||batchPasteBusy||addressClickBusy){backupStatus('Wait for active property lookups before importing.');return;}
+        if(file.size>30*1024*1024){backupStatus('Backup exceeds the supported 30 MB size.');return;}
+        stagedBackup=null;document.getElementById('backup-review').classList.add('hidden');
+        try{const reader=new FileReader();const content=await new Promise((resolve,reject)=>{reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Cannot read backup file'));reader.readAsText(file);});await inspectBackup(JSON.parse(content),validateOnly);}
+        catch(error){backupStatus('Backup not imported: '+(error.message||'Invalid file'));}
       };
     }
 
+
     function escapeHtml(str) {
-      return String(str || '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+      return String(str == null ? '' : str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
     }
   </script>
 <script>
@@ -1762,7 +2259,7 @@ updatePanelBounds();
 </script><script>
 window.addEventListener('DOMContentLoaded', () => {
  document.getElementById('btn-restore-pretagged').onclick = () => document.getElementById('input-import').click();
- if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./service-worker.js').catch(console.error);
+ if (location.protocol !== 'file:' && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./service-worker.js').catch(console.error);
 });
 </script></body>
 </html>
