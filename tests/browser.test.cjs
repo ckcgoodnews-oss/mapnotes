@@ -85,10 +85,10 @@ test('MapNotes browser regression with deterministic external fixtures',async t=
  assert.equal(await page.evaluate(()=>activeProvider==='osm'&&pins[0].lat===39.77&&!lMarkers['fixture-0'].dragging.enabled()),true);
  await page.setViewportSize({width:915,height:412});
  assert.equal(await page.evaluate(()=>pins[0].lat===39.77),true);
- await page.evaluate(()=>{prefs.provider='arcgis';arcgisApiKey='fixture-key';cartoApiKey='';mapView='hybrid';showLabels=true;});
+ await page.evaluate(()=>{prefs.provider='arcgis';arcgisApiKey='fixture-failing-key';cartoApiKey='';mapView='hybrid';showLabels=true;});
  failLabels=true;
  await page.evaluate(()=>activateProvider('arcgis'));
- await page.waitForFunction(()=>activeProvider==='osm');failLabels=false;
+ try { await page.waitForFunction(()=>activeProvider==='osm'); } catch(error) { console.error('Fallback diagnostics',await page.evaluate(()=>({activeProvider,fallbackStage,layerGeneration,retries:[...tileRetried],online:navigator.onLine,status:document.getElementById('map-provider-status').textContent})),errors,requested.slice(-8)); throw error; } failLabels=false;
  await page.evaluate(()=>{arcgisApiKey='';prefs.provider='arcgis';mapView='hybrid';activateProvider('arcgis');openBackupPanel();});
  const downloadEvent=page.waitForEvent('download');await page.locator('#backup-local').click();const download=await downloadEvent;
  const downloadPath=await download.path();const backup=JSON.parse(fs.readFileSync(downloadPath,'utf8'));

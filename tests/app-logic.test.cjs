@@ -11,7 +11,7 @@ function runtime(existing=[original]){
  const elements=new Map();
  function makeElement(){const cls=new Set();return {value:'',checked:false,textContent:'',innerHTML:'',style:{setProperty(){}},classList:{add(...a){a.forEach(x=>cls.add(x));},remove(...a){a.forEach(x=>cls.delete(x));},contains(a){return cls.has(a);},toggle(a,b){if(b===undefined)b=!cls.has(a);if(b)cls.add(a);else cls.delete(a);}},querySelectorAll:()=>[],getBoundingClientRect:()=>({right:0,bottom:0}),dataset:{}}}
  const document={documentElement:makeElement(),getElementById(id){if(!elements.has(id))elements.set(id,makeElement());return elements.get(id);},querySelectorAll:()=>[]};
- const context=vm.createContext({MapNotesCore:Core,console,setTimeout:()=>1,clearTimeout(){},confirm:()=>true,prompt:()=>null,document,localStorage:{getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},window:{addEventListener(){}},navigator:{onLine:true},L:{divIcon:o=>o,marker:(position,options)=>({position,options,dragging:{enabled:()=>options.draggable},on(){return this},addTo(){return this},remove(){},getLatLng:()=>({lat:position[0],lng:position[1]})}),DomEvent:{stopPropagation(){}}},google:{maps:{Marker:class {constructor(o){this.options=o}addListener(){}setMap(){}} ,Size:class{},Point:class{}}}});
+ const context=vm.createContext({MapNotesCore:Core,TextEncoder,console,setTimeout:()=>1,clearTimeout(){},confirm:()=>true,prompt:()=>null,document,localStorage:{getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},window:{addEventListener(){}},navigator:{onLine:true},L:{divIcon:o=>o,marker:(position,options)=>({position,options,dragging:{enabled:()=>options.draggable},on(){return this},addTo(){return this},remove(){},getLatLng:()=>({lat:position[0],lng:position[1]})}),DomEvent:{stopPropagation(){}}},google:{maps:{Marker:class {constructor(o){this.options=o}addListener(){}setMap(){}} ,Size:class{},Point:class{}}}});
  vm.runInContext(script,context);
  vm.runInContext("renderSidebar=()=>{};openDrawer=id=>{selectedPinId=id;};showToast=()=>{};lMap={getCenter:()=>({lat:39.77,lng:-86.16}),getZoom:()=>18};",context);
  return {run:s=>vm.runInContext(s,context),memory,elements};
@@ -40,4 +40,27 @@ test('backup core integration preserves history, preferences, locked coordinates
  r.run("serviceHours=3;showHouseNumbers=false;persistPrefs();writeSafetyBackup();");
  const snapshot=Core.readBackup(JSON.parse(r.memory.get('mapnotes_safety_backup_v3')));
  assert.equal(snapshot.pins[0].icon,'⛔');assert.equal(snapshot.pins[0].positionLocked,true);assert.equal(snapshot.pins[0].lat,39.77);assert.equal(snapshot.pins[0].notes[0].text,'old');assert.equal(snapshot.settings.showHouseNumbers,false);assert.equal(snapshot.serviceHours,3);
+});
+
+ test('native system picker adapter waits for completion and validates imports',async()=>{
+ const r=runtime();
+ r.run("window.AndroidBridge={openBackup(){window.opened=true;}};openBackupPicker(true)");
+ assert.equal(r.run('window.opened'),true);
+ assert.equal(r.run('backupValidateOnly'),true);
+ r.run("window.mapnotesNativeResult({status:'cancelled',message:'File selection cancelled.'})");
+ assert.equal(r.elements.get('backup-status').textContent,'File selection cancelled.');
+ await r.run("window.mapnotesNativeImport('{invalid')");
+ assert.match(r.elements.get('backup-status').textContent,/Backup not imported/);
+ assert.equal(r.run('pins.length'),1);
+ assert.equal(r.run('pins[0].lat'),39.77);
+ });
+
+test('native provider credential migration removes plaintext only after successful secure write',()=>{
+ const r=runtime();r.memory.set('mapnotes_arcgis_api_key','synthetic-key');
+ r.run("window.AndroidBridge={getMapCredential:()=>'',setMapCredential:()=>false}");
+ assert.throws(()=>r.run("readMapCredential('mapnotes_arcgis_api_key')"),/migration failed/);
+ assert.equal(r.memory.get('mapnotes_arcgis_api_key'),'synthetic-key');
+ r.run("window.AndroidBridge.setMapCredential=()=>true");
+ assert.equal(r.run("readMapCredential('mapnotes_arcgis_api_key')"),'synthetic-key');
+ assert.equal(r.memory.has('mapnotes_arcgis_api_key'),false);
 });

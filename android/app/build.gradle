@@ -1,0 +1,44 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace "com.mapnotes.ministry"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.mapnotes.ministry"
+        minSdk 24
+        targetSdk 34
+        versionCode 4
+        versionName "4.0.0"
+    }
+
+    // A separate test package cannot overwrite the installed production application.
+    flavorDimensions "distribution"
+    productFlavors {
+        production { dimension "distribution" }
+        sandbox { dimension "distribution"; applicationIdSuffix ".v4test"; versionNameSuffix "-test" }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
+
+// Web repository layout and standalone v4 layout use the same allowlisted assets.
+def webRoot = new File(rootProject.projectDir.parentFile, 'mapnotes-core.js').exists() ? rootProject.projectDir.parentFile : new File(rootProject.projectDir.parentFile, 'web')
+tasks.register('syncWebAssets', Copy) {
+    from(webRoot) {
+        include 'index.html', 'mapnotes-core.js', 'help.html', 'help.txt', 'favicon.png', 'manifest.webmanifest', 'vendor/**', 'icons/**'
+    }
+    into 'src/main/assets/public'
+}
+tasks.named('preBuild').configure { dependsOn 'syncWebAssets' }

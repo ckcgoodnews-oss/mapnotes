@@ -6,7 +6,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const VERSION = 3;
-  const PROVIDERS = ['arcgis','carto','google','osm'];
+  const PROVIDERS = ['arcgis','indiana','carto','google','osm'];
   const DEFAULTS = {provider:'arcgis',view:'hybrid',showLabels:true,showHouseNumbers:true,showMarkers:true,autoFallback:true,houseFont:10,streetFont:13,roadOutlines:true,highContrast:true,defaultZoom:16};
   const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -146,6 +146,11 @@
       return readBackup(JSON.parse(new TextDecoder().decode(plain)));
     }catch(e){throw Error('Incorrect password or damaged encrypted backup');}
   }
+  // Presentation-only collision boxes never alter stored geographic coordinates.
+  function placeLabel(boxes,box) {
+    if(boxes.some(other=>Math.abs(other.x-box.x)<(other.width+box.width)/2+4 && Math.abs(other.y-box.y)<(other.height+box.height)/2+4)) return false;
+    boxes.push(box);return true;
+  }
   function layerURLs(arcgisKey='',cartoKey=''){
     const esri='https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/';
     const staticStyle=style=>esri+style+'/static/tile/{z}/{y}/{x}?token='+encodeURIComponent(arcgisKey);
@@ -159,5 +164,5 @@
       osm:'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
     };
   }
-  return {VERSION,DEFAULTS,normalizeSettings,normalizeCenter,normalizePin,normalizePins,goodCoordinates,dnc,propertyKey,locateExisting,mergePins,normalizePrivate,mergePrivate,makeBackup,readBackup,encryptBackup,decryptBackup,layerURLs};
+  return {placeLabel,VERSION,DEFAULTS,normalizeSettings,normalizeCenter,normalizePin,normalizePins,goodCoordinates,dnc,propertyKey,locateExisting,mergePins,normalizePrivate,mergePrivate,makeBackup,readBackup,encryptBackup,decryptBackup,layerURLs};
 });

@@ -43,3 +43,16 @@ test('AES-GCM password backup round trip and wrong password rejection',async()=>
  const result=await C.decryptBackup(encrypted,'synthetic-password-123',webcrypto);assert.equal(result.pins[0].id,'a');
  await assert.rejects(C.decryptBackup(encrypted,'not-the-password',webcrypto),/Incorrect password/);
 });
+
+test('house-label collision rejects neighboring cells and respects font-dependent dimensions',()=>{
+ const boxes=[];assert.equal(C.placeLabel(boxes,{x:29,y:19,width:45,height:24}),true);
+ assert.equal(C.placeLabel(boxes,{x:31,y:21,width:45,height:24}),false);
+ assert.equal(C.placeLabel(boxes,{x:90,y:19,width:45,height:24}),true);
+ assert.equal(C.placeLabel(boxes,{x:130,y:19,width:70,height:32}),false);
+ assert.equal(boxes.length,2);
+});
+
+test('explicit Indiana provider survives settings and backup normalization',()=>{
+ const raw=C.makeBackup({pins:[],settings:{provider:'indiana',view:'hybrid'}});
+ assert.equal(C.readBackup(raw).settings.provider,'indiana');
+});

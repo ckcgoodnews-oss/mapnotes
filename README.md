@@ -129,3 +129,76 @@ Source references:
 - https://developers.arcgis.com/rest/static-basemap-tiles/arcgis-streets-tile-get/
 - https://gisdata.in.gov/server/rest/services/Hosted/Road_Centerlines_of_Indiana_Current/FeatureServer/0
 - https://gisdata.in.gov/server/rest/services/Hosted/Address_Points_of_Indiana_Current/FeatureServer/0
+
+## MapNotes v4 native adapter
+
+The Android source now lives in [android](android). It packages the same allowlisted
+web assets through the Gradle syncWebAssets task. The WebView retains the original
+file:///android_asset/public/index.html origin and storage keys to preserve saved
+data. Do not change that origin or clear app/browser storage during an upgrade.
+
+Android backup/save and restore/open use the system Storage Access Framework.
+Local and installed cloud document providers appear in the system picker. Writes
+are acknowledged after stream close and, where readable, exact read-back validation.
+A verified document write does not establish completion of cloud synchronization.
+Save and open cancellation leave records intact. Files are limited to 30 MB.
+
+Native provider credentials use Android Keystore AES-GCM encryption in private
+preferences. Legacy localStorage credentials migrate only after a successful
+secure write. Credentials are excluded from ordinary .mapnotes backups. Browser
+provider keys remain device-local browser storage; restrict them with provider
+origin/application restrictions and use only authorized accounts.
+
+### Native build and signing
+
+Use JDK 21, Android SDK 34 and the checked-in Gradle 8.7 wrapper:
+
+```powershell
+cd android
+.\gradlew.bat assembleSandboxDebug lintSandboxDebug
+```
+
+The sandbox flavor is com.mapnotes.ministry.v4test, version 4.0.0-test. It is a
+separate debug-signed test application. Its data is separate from production.
+The production flavor preserves com.mapnotes.ministry, increments versionCode
+to 4 and versionName to 4.0.0. Release signing is intentionally unconfigured until
+the original MapNotes signing identity is verified. Never install a production
+variant over an existing application without matching its signing certificate and
+checking that versionCode 4 exceeds the installed version. Do not uninstall.
+
+The supplied source has no signing keys, passwords, real records or credentials.
+Only the sandbox debuggable package enables WebView debugging; production disables it.
+External top-level HTTPS links open in the browser. The native bridge is restricted
+to the packaged application page; remote frames are disabled and mixed content is
+blocked. Insets include system bars, display cutouts and the on-screen keyboard.
+
+### Verified v4 checks
+
+- 15 Node logic/core tests plus one Chrome browser regression passed locally.
+- Android sandbox build and lint passed (launcher-icon warnings remain).
+- Actual live Esri imagery, Indiana street names and address labels rendered in
+  Indianapolis, Plainfield, Camby, Avon, Mooresville and Greenwood.
+- Synthetic saved properties only were used; no private records were published.
+
+Live screenshots exposed house-label collisions near cell boundaries. Collision
+boxes now consider label dimensions and font size in both map engines; they affect
+presentation only. The outage regression uses a fresh credential URL so cached
+successful tiles cannot turn a complete outage fixture into a partial-outage test.
+
+Current ArcGIS styles and static basemap tiles require authorized account access
+and appropriate privileges: https://developers.arcgis.com/documentation/mapping-and-location-services/mapping/basemaps/arcgis-styles/
+Use the explicit ArcGIS imagery + Indiana GIS streets provider for public Indiana
+street geometry even when an ArcGIS key is configured. Provider + View selection
+offers the requested satellite, hybrid and street combinations. Google/CARTO
+require authorized credentials; their live credentialed rendering was not tested.
+
+### Migration and rollback
+
+Create and validate a complete private .mapnotes backup before updating. Keep it
+off GitHub. The app locks migrated saved markers without changing coordinates,
+preserves existing storage keys and retains protected DNC data during restoration.
+The backup schema remains version 3 for cross-platform compatibility. To roll back
+web assets, revert the release commit and bump the service-worker shell cache;
+never delete localStorage/IndexedDB. Android downgrades may be refused by Android;
+use a correctly signed forward-version recovery build and restore a validated
+backup after review. Keep the pre-restore safety snapshot until verified.

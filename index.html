@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>MapNotes</title>
   <link rel="icon" type="image/png" href="favicon.png" />
@@ -50,6 +51,8 @@
       transform: scale(1.16);
     }
     .house-num-label {
+      width: max-content;
+      line-height: 1.2;
       background: rgba(15, 23, 42, 0.88);
       color: #fef08a;
       border: 1px solid rgba(250, 204, 21, 0.65);
@@ -449,6 +452,7 @@
         <label class="block text-xs">Provider
           <select id="map-provider-input" class="block w-full rounded bg-slate-950 border border-white/15 px-2 py-2 mt-1">
             <option value="arcgis">ArcGIS (Hybrid, Satellite, Streets)</option>
+            <option value="indiana">ArcGIS imagery + Indiana GIS streets</option>
             <option value="carto">ArcGIS imagery + CARTO labels</option>
             <option value="google">Google Maps (Hybrid, Satellite, Streets)</option>
             <option value="osm">OpenStreetMap (Street map)</option>
@@ -563,9 +567,32 @@
     if (!Number.isFinite(serviceHours)||serviceHours<0) serviceHours=0;
     let serviceHourHistory=[];
     try {const h=JSON.parse(localStorage.getItem(STORAGE_HOUR_HISTORY_KEY)||'[]');if(Array.isArray(h)) serviceHourHistory=h;}catch{}
-    let gmapsApiKey = localStorage.getItem(STORAGE_GMAPS_KEY) || '';
-    let arcgisApiKey = localStorage.getItem(STORAGE_ARCGIS_KEY) || '';
-    let cartoApiKey = localStorage.getItem(STORAGE_CARTO_KEY) || '';
+    let credentialLoadError=false;
+    function readMapCredential(key) {
+      const native=window.AndroidBridge;
+      if(native && typeof native.getMapCredential==='function' && typeof native.setMapCredential==='function') {
+        const value=native.getMapCredential(key);
+        if(value===null) { credentialLoadError=true;return ''; }
+        const legacy=localStorage.getItem(key);
+        if(legacy && !value) {
+          if(!native.setMapCredential(key,legacy)) throw Error('Credential migration failed; existing credential retained.');
+          localStorage.removeItem(key);return legacy;
+        }
+        if(legacy) localStorage.removeItem(key);
+        return value || '';
+      }
+      return localStorage.getItem(key) || '';
+    }
+    function writeMapCredential(key,value) {
+      const native=window.AndroidBridge;
+      if(native && typeof native.setMapCredential==='function') {
+        if(!native.setMapCredential(key,value)) throw Error('Could not save device credential.');
+        localStorage.removeItem(key);
+      } else if(value) localStorage.setItem(key,value); else localStorage.removeItem(key);
+    }
+    let gmapsApiKey = readMapCredential(STORAGE_GMAPS_KEY);
+    let arcgisApiKey = readMapCredential(STORAGE_ARCGIS_KEY);
+    let cartoApiKey = readMapCredential(STORAGE_CARTO_KEY);
     let prefs;
     try {prefs=Core.normalizeSettings(JSON.parse(localStorage.getItem(STORAGE_PREFS_KEY)||'null') || {provider:gmapsApiKey?'google':'arcgis',view:localStorage.getItem(STORAGE_VIEW_KEY)||'hybrid'});}
     catch {prefs=Core.normalizeSettings(null);}
@@ -600,6 +627,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       if(dataLoadError){alert('Saved records could not be read safely. No data was changed. Do not clear app storage. Contact support or recover from a backup.');return;}
       initUIControls();
+      if(credentialLoadError)showToast('Device provider credentials could not be read. Existing credentials were retained; reconfigure provider access if needed.');
       localStorage.setItem(STORAGE_INIT_KEY,'true');
       materializeKnownDncPins();
       savePins();
@@ -644,7 +672,7 @@
       const c=Core.normalizeCenter(currentMapCenter());if(c){lastMapCenter=c;localStorage.setItem(STORAGE_CENTER_KEY,JSON.stringify(c));}
     }
     function updateMapControls(message=''){
-      const name={arcgis:'ArcGIS',carto:'ArcGIS + CARTO',google:'Google Maps',osm:'OpenStreetMap'}[activeProvider]||'Map';
+      const name={arcgis:'ArcGIS',indiana:'ArcGIS + Indiana GIS',carto:'ArcGIS + CARTO',google:'Google Maps',osm:'OpenStreetMap'}[activeProvider]||'Map';
       document.getElementById('map-provider-status').textContent=message||name+(activeProvider!==prefs.provider?' (fallback)':'');
       const select=document.getElementById('map-view');
       select.value=activeProvider==='osm'?'street':mapView;
@@ -693,7 +721,7 @@
       if(activeProvider==='arcgis'&&fallbackStage===0&&kind==='labels'&&cartoApiKey){
         activeProvider='carto';fallbackStage=1;buildLeafletLayers();updateMapControls('ArcGIS labels unavailable — CARTO fallback');showToast('ArcGIS labels failed. Trying configured CARTO labels.');return;
       }
-      if(activeProvider==='arcgis'&&regionalRoadMode&&fallbackStage===0&&kind==='labels'){
+      if(['arcgis','indiana'].includes(activeProvider)&&regionalRoadMode&&fallbackStage===0&&kind==='labels'){
         fallbackStage=1;buildLeafletLayers();showToast('Indiana road data unavailable. Trying legacy Esri street labels.');return;
       }
       if(activeProvider!=='osm'&&fallbackStage<2){
@@ -846,7 +874,7 @@
 
     const regionalCredit='Street names: <a href="https://gisdata.in.gov/">Indiana GIS / local governments</a>';
     function wantsRegionalRoads(){
-      if(!lMap||activeProvider!=='arcgis'||arcgisApiKey||mapView!=='hybrid'||!showLabels||fallbackStage!==0||lMap.getZoom()<14)return false;
+      if(!lMap||!['arcgis','indiana'].includes(activeProvider)||(activeProvider==='arcgis'&&arcgisApiKey)||mapView!=='hybrid'||!showLabels||fallbackStage!==0||lMap.getZoom()<14)return false;
       const b=lMap.getBounds();
       return isInsideIndianaBounds(b.getSouth(),b.getWest(),b.getNorth(),b.getEast())&&b.getNorth()-b.getSouth()<0.18&&b.getEast()-b.getWest()<0.24;
     }
@@ -964,17 +992,22 @@
       const points=await queryFreeAddressPoints(south,west,north,east,350,abort?abort.signal:undefined);
       if(seq!==houseFetchSequence||engine!==provider||!showHouseNumbers)return;
       houseAbort=null;
-      const seen=new Set(),cells=new Set();
+      const seen=new Set(),labelBoxes=[];
       points.forEach(pt=>{
         if(!Core.goodCoordinates(pt.lat,pt.lng)||!pt.houseNumber||!isIndividualAddress(pt.fullAddress))return;
         const k=Core.propertyKey({address:pt.fullAddress});if(!k||seen.has(k))return;seen.add(k);
         if(prefs.showMarkers&&Core.locateExisting(pins,{address:pt.fullAddress}))return;
         const estimated=pt.locationQuality!=='authoritative-address-point';
         const caption=(estimated?'~':'')+pt.houseNumber;
+        let pixel;
+        if(provider==='leaflet') pixel=lMap.latLngToContainerPoint([pt.lat,pt.lng]);
+        else if(gMap && gMap.getProjection()) {
+          const point=gMap.getProjection().fromLatLngToPoint(new google.maps.LatLng(pt.lat,pt.lng)), scale=2**gMap.getZoom();
+          pixel={x:point.x*scale,y:point.y*scale};
+        }
+        const box=pixel&&{x:pixel.x,y:pixel.y,width:caption.length*prefs.houseFont*.72+12,height:prefs.houseFont*1.2+8};
+        if(box&&!Core.placeLabel(labelBoxes,box))return;
         if(provider==='leaflet'){
-          const pixel=lMap.latLngToContainerPoint([pt.lat,pt.lng]);
-          const cell=Math.floor(pixel.x/30)+':'+Math.floor(pixel.y/20);
-          if(cells.has(cell))return;cells.add(cell);
           const icon=L.divIcon({className:'',html:'<div class="house-num-label '+(estimated?'estimated':'')+'" title="'+escapeHtml(pt.source+' • '+pt.locationQuality)+'">'+escapeHtml(caption)+'</div>',iconSize:null});
           const marker=L.marker([pt.lat,pt.lng],{icon,pane:'houseNumbers',interactive:true,riseOnHover:true,keyboard:true,title:pt.fullAddress});
           marker.on('click',e=>{L.DomEvent.stopPropagation(e);if(!moveState)void createOrOpenProperty(pt);});
@@ -1938,7 +1971,7 @@
         if(provider==='google'&&!googleKey){showToast('Enter your Google Maps key first.');return;}
         if(provider==='carto'&&!cartoKey){showToast('Enter your CARTO key first.');return;}
         gmapsApiKey=googleKey;cartoApiKey=cartoKey;arcgisApiKey=document.getElementById('arcgis-key-input').value.trim();
-        [[STORAGE_GMAPS_KEY,gmapsApiKey],[STORAGE_CARTO_KEY,cartoApiKey],[STORAGE_ARCGIS_KEY,arcgisApiKey]].forEach(([k,v])=>v?localStorage.setItem(k,v):localStorage.removeItem(k));
+        [[STORAGE_GMAPS_KEY,gmapsApiKey],[STORAGE_CARTO_KEY,cartoApiKey],[STORAGE_ARCGIS_KEY,arcgisApiKey]].forEach(([k,v])=>writeMapCredential(k,v));
         prefs=Core.normalizeSettings({...prefs,provider,showMarkers:document.getElementById('settings-marker-visible').checked,autoFallback:document.getElementById('settings-fallback').checked,highContrast:document.getElementById('settings-contrast').checked,houseFont:Number(document.getElementById('settings-house-font').value),streetFont:Number(document.getElementById('settings-street-font').value),roadOutlines:document.getElementById('settings-road-outlines').checked,defaultZoom:Number(document.getElementById('settings-default-zoom').value)});
         if(provider==='osm')mapView='street';
         persistPrefs();
@@ -2028,6 +2061,17 @@
       const d=new Date(),pad=n=>String(n).padStart(2,'0');
       return 'MapNotes_Backup_'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+'-'+pad(d.getMinutes())+'-'+pad(d.getSeconds())+'.mapnotes';
     }
+    window.mapnotesNativeResult = result => {
+      backupStatus(result.message || 'Document operation finished.');
+    };
+    window.mapnotesNativeImport = async content => {
+      try {
+        if(typeof content !== 'string' || new TextEncoder().encode(content).length > 30*1024*1024) throw Error('Backup exceeds 30 MB');
+        if(dncPinBusy||batchPasteBusy||addressClickBusy) throw Error('Wait for active property lookups before importing.');
+        const validateOnly=backupValidateOnly;backupValidateOnly=false;
+        await inspectBackup(JSON.parse(content),validateOnly);
+      } catch(error) { backupStatus('Backup not imported: '+(error.message || 'Invalid file')); }
+    };
     async function exportBackup(cloud=false){
       if(dncPinBusy||batchPasteBusy||addressClickBusy){backupStatus('Wait for active property lookups to finish.');return;}
       const encrypted=document.getElementById('backup-encrypt').checked;
@@ -2050,6 +2094,10 @@
           if(await saved.text()!==content)throw Error('Saved file could not be verified');
           backupStatus('Backup written and verified: '+saved.name);return;
         }
+        if(window.AndroidBridge && typeof window.AndroidBridge.openBackup==='function' && typeof window.AndroidBridge.saveExportFile==='function'){
+          backupStatus('Choose a local or cloud document provider in the Android system picker.');
+          window.AndroidBridge.saveExportFile(filename,content);return;
+        }
         const file=new File([content],filename,{type:'application/json'});
         if(cloud&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
           try{await navigator.share({title:'MapNotes backup',files:[file]});backupStatus('Backup handed to the system share sheet. Verify it in your selected cloud folder.');return;}
@@ -2070,6 +2118,10 @@
       if(document.getElementById('backup-modal').classList.contains('hidden'))openBackupPanel();
       backupValidateOnly=validateOnly;stagedBackup=null;
       document.getElementById('backup-review').classList.add('hidden');
+      if(window.AndroidBridge && typeof window.AndroidBridge.openBackup==='function'){
+        backupStatus('Choose a local or cloud document provider in the Android system picker.');
+        window.AndroidBridge.openBackup();return;
+      }
       document.getElementById('input-import').click();
     }
     async function inspectBackup(raw,validateOnly=false){
@@ -2207,7 +2259,7 @@ updatePanelBounds();
 </script><script>
 window.addEventListener('DOMContentLoaded', () => {
  document.getElementById('btn-restore-pretagged').onclick = () => document.getElementById('input-import').click();
- if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./service-worker.js').catch(console.error);
+ if (location.protocol !== 'file:' && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./service-worker.js').catch(console.error);
 });
 </script></body>
 </html>
